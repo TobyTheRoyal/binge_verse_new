@@ -28,6 +28,7 @@ const ratingSchema = new Schema(
     tmdbId: { type: Number, required: true },
     mediaType: { type: String, required: true, enum: MEDIA_TYPES },
     seasonNumber: { type: Number, default: null },
+    seasonAirDate: { type: String, default: null },
     title: { type: String, required: true },
     posterPath: { type: String, default: null },
     releaseDate: { type: String, default: null },

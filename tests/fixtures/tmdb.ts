@@ -53,7 +53,7 @@ function episodes(id: number, season: number) {
     episode_number: index + 1,
     name: `Folge ${index + 1}`,
     overview: `Die Geschichte geht in Folge ${index + 1} weiter.`,
-    air_date: "2020-01-01",
+    air_date: season === 2 ? "2021-01-01" : "2020-01-01",
     runtime: 45,
     still_path: `/episode-${id}-${season}-${index}.svg`,
     vote_average: 8,
@@ -89,7 +89,12 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
         air_date: "2999-01-01",
       });
     }
-    return send({ season_number: number, name: `Staffel ${number}`, episodes: items });
+    return send({
+      season_number: number,
+      name: `Staffel ${number}`,
+      air_date: items[0].air_date,
+      episodes: items,
+    });
   }
   if (/^\/genre\//.test(path)) return send({ genres });
   if (/^\/search\//.test(path)) {
@@ -139,7 +144,7 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
         season_number: number,
         name: `Staffel ${number}`,
         episode_count: episodes(id, number).length,
-        air_date: "2020-01-01",
+        air_date: episodes(id, number)[0].air_date,
         poster_path: item.poster_path,
       })),
       genres: genres.filter((genre) => item.genre_ids.includes(genre.id)),

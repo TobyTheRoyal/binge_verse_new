@@ -17,6 +17,7 @@ import {
 import { MediaCard } from "@/components/MediaCard";
 import { RatingStars } from "@/components/RatingStars";
 import { formatRating } from "@/lib/format-rating";
+import { releaseYear } from "@/lib/release-year";
 import { TMDB_IMG, posterUrl } from "@/lib/media-assets";
 import { MatchScore } from "@/components/MatchScore";
 import { useAuth } from "@/lib/auth-context";
@@ -47,6 +48,7 @@ function isAvailable(episode: EpisodeInfo) {
 function SeasonRatingCard({
   seasonNumber,
   seasonName,
+  year,
   posterPath,
   currentRating,
   onRate,
@@ -54,6 +56,7 @@ function SeasonRatingCard({
 }: {
   seasonNumber: number;
   seasonName: string;
+  year: string | null;
   posterPath?: string | null;
   currentRating: number;
   onRate?: (rating: number) => void;
@@ -76,7 +79,10 @@ function SeasonRatingCard({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-[10px] uppercase text-muted-foreground">Staffel {seasonNumber}</div>
+          <div className="text-xs text-muted-foreground">
+            {seasonName !== `Staffel ${seasonNumber}` && `Staffel ${seasonNumber} · `}
+            {year ?? "Jahr unbekannt"}
+          </div>
           <div className="truncate text-sm font-semibold">{seasonName}</div>
         </div>
         {currentRating > 0 && onRemove && (
@@ -164,6 +170,8 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
           .map((season) => ({
             seasonNumber: season.season_number,
             seasonName: season.name,
+            airDate: season.air_date,
+            year: releaseYear(season.air_date),
             posterPath: season.poster_path,
             rating: getRating(d.id, d.media_type, season.season_number),
           }))
@@ -186,7 +194,7 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
     vote_average: d.vote_average,
   };
 
-  const year = d.release_date ? new Date(d.release_date).getFullYear() : "—";
+  const year = releaseYear(d.release_date) ?? "—";
   const runtime = d.runtime ? `${Math.floor(d.runtime / 60)}h ${d.runtime % 60}m` : null;
   const watchedEpisodes = progress?.watchedEpisodes ?? 0;
   const totalForProgress = progress?.totalEpisodes || totalEpisodes;
@@ -515,6 +523,7 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
                     key={season.seasonNumber}
                     seasonNumber={season.seasonNumber}
                     seasonName={season.seasonName}
+                    year={season.year}
                     posterPath={season.posterPath}
                     currentRating={season.rating}
                     onRate={
@@ -528,6 +537,7 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
                               release_date: d.release_date,
                               vote_average: d.vote_average,
                               seasonNumber: season.seasonNumber,
+                              seasonAirDate: season.airDate,
                               rating,
                             });
                           }
@@ -567,6 +577,7 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
                     }`}
                   >
                     Staffel {season.seasonNumber}
+                    {season.year && ` · ${season.year}`}
                   </button>
                 ))}
               </div>

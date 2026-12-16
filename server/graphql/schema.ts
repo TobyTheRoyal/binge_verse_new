@@ -245,6 +245,7 @@ export const typeDefs = /* GraphQL */ `
     tmdbId: Int!
     mediaType: MediaType!
     seasonNumber: Int
+    seasonAirDate: String
     title: String!
     posterPath: String
     releaseDate: String

@@ -279,6 +279,7 @@ export type RatingEntry = {
   tmdbId: Scalars["Int"]["output"];
   mediaType: MediaType;
   seasonNumber: Maybe<Scalars["Int"]["output"]>;
+  seasonAirDate: Maybe<Scalars["String"]["output"]>;
   title: Scalars["String"]["output"];
   posterPath: Maybe<Scalars["String"]["output"]>;
   releaseDate: Maybe<Scalars["String"]["output"]>;
@@ -1238,6 +1239,7 @@ export type RatingEntryResolvers<
   tmdbId?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
   mediaType?: Resolver<ResolversTypes["MediaType"], ParentType, ContextType>;
   seasonNumber?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
+  seasonAirDate?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
   title?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
   posterPath?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
   releaseDate?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;

@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { History as HistoryIcon, Star, Trash2, Loader2 } from "lucide-react";
 import { posterUrl } from "@/lib/media-assets";
+import { releaseYear } from "@/lib/release-year";
 import { useAuth } from "@/lib/auth-context";
 import {
   useRatings,
   useWatchProgressActions,
   useWatchProgressList,
+  type RatingEntry,
   type WatchStatus,
 } from "@/lib/user-data";
 import { Link } from "@/lib/navigation";
@@ -18,25 +20,50 @@ const STATUS_LABELS: Record<WatchStatus, string> = {
   DROPPED: "Abgebrochen",
 };
 
+function ratingYear(item: RatingEntry) {
+  return releaseYear(item.seasonNumber == null ? item.release_date : item.seasonAirDate);
+}
+
 export function HistoryPage() {
   const { user } = useAuth();
-  const { titleItems: items, removeRating, loading, error: ratingError } = useRatings();
+  const { items, titleItems, removeRating, loading, error: ratingError } = useRatings();
   const { items: progressItems } = useWatchProgressList();
   const { removeProgress } = useWatchProgressActions();
   const [filter, setFilter] = useState<"all" | "movie" | "tv">("all");
   const [minRating, setMinRating] = useState(0);
+  const [year, setYear] = useState("");
   const [sort, setSort] = useState<"recent" | "highest" | "lowest" | "title">("recent");
 
+  // Count each season in its own year, without also counting the series average.
+  // A standalone series rating still belongs to the series premiere year.
+  const yearlyRatings = useMemo(() => {
+    const seriesWithSeasons = new Set(
+      items.filter((item) => item.seasonNumber != null).map((item) => item.id),
+    );
+    return items.filter(
+      (item) =>
+        item.media_type !== "tv" || item.seasonNumber != null || !seriesWithSeasons.has(item.id),
+    );
+  }, [items]);
+  const years = useMemo(() => {
+    const available = new Set(yearlyRatings.map(ratingYear).filter((value) => value != null));
+    if (year) available.add(year);
+    return [...available].sort().reverse();
+  }, [yearlyRatings, year]);
+
   const filtered = useMemo(() => {
-    let arr = filter === "all" ? items : items.filter((x) => x.media_type === filter);
-    arr = arr.filter((x) => x.rating >= minRating);
-    arr = [...arr];
+    const arr = (year ? yearlyRatings : titleItems).filter(
+      (item) =>
+        (filter === "all" || item.media_type === filter) &&
+        item.rating >= minRating &&
+        (!year || ratingYear(item) === year),
+    );
     if (sort === "highest") arr.sort((a, b) => b.rating - a.rating);
     else if (sort === "lowest") arr.sort((a, b) => a.rating - b.rating);
     else if (sort === "title") arr.sort((a, b) => a.title.localeCompare(b.title));
     else arr.sort((a, b) => b.ratedAt - a.ratedAt);
     return arr;
-  }, [items, filter, minRating, sort]);
+  }, [titleItems, yearlyRatings, year, filter, minRating, sort]);
 
   const viewing = useMemo(() => {
     const arr =
@@ -64,7 +91,7 @@ export function HistoryPage() {
     );
   }
 
-  const avg = items.length ? items.reduce((s, x) => s + x.rating, 0) / items.length : 0;
+  const avg = filtered.length ? filtered.reduce((s, x) => s + x.rating, 0) / filtered.length : null;
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-6">
@@ -74,8 +101,9 @@ export function HistoryPage() {
             Bewertungs-Historie
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {viewing.length} offene Fortschritte · {items.length} Bewertungen · Ø {avg.toFixed(1)}
-            /10
+            {viewing.length} offene Fortschritte · {filtered.length}{" "}
+            {filtered.length === 1 ? "Bewertung" : "Bewertungen"}
+            {avg != null && ` · Ø ${avg.toFixed(1)}/10`}
           </p>
         </div>
       </div>
@@ -93,6 +121,19 @@ export function HistoryPage() {
             </button>
           ))}
         </div>
+        <select
+          aria-label="Erscheinungsjahr"
+          value={year}
+          onChange={(e) => setYear(e.target.value)}
+          className="h-10 px-4 rounded-full bg-surface border border-border text-sm"
+        >
+          <option value="">Alle Jahre</option>
+          {years.map((value) => (
+            <option key={value} value={value}>
+              {value}
+            </option>
+          ))}
+        </select>
         <select
           aria-label="Mindestbewertung"
           value={minRating}
@@ -158,7 +199,7 @@ export function HistoryPage() {
                       {it.title}
                     </Link>
                     <div className="text-xs text-muted-foreground mt-1">
-                      {it.release_date ? new Date(it.release_date).getFullYear() : "—"} ·{" "}
+                      {releaseYear(it.release_date) ?? "—"} ·{" "}
                       {it.media_type === "tv" ? "Serie" : "Film"}
                     </div>
                     <div className="mt-2 inline-flex rounded-full bg-background border border-border px-2.5 py-1 text-xs font-semibold">
@@ -200,7 +241,9 @@ export function HistoryPage() {
         <div>
           <h2 className="text-2xl font-extrabold tracking-tight">Bewertungen</h2>
           <p className="text-sm text-muted-foreground">
-            Deine Ratings bleiben separat für Empfehlungen und Auswertungen erhalten.
+            {year
+              ? `Filme und einzelne Staffeln, die ${year} erschienen sind.`
+              : "Bei Serien siehst du den Durchschnitt. Wähle ein Erscheinungsjahr für einzelne Staffeln."}
           </p>
         </div>
 
@@ -223,9 +266,11 @@ export function HistoryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filtered.map((it) => {
               const poster = posterUrl(it.poster_path, "w185");
+              const label =
+                it.seasonNumber == null ? it.title : `${it.title} · Staffel ${it.seasonNumber}`;
               return (
                 <div
-                  key={`${it.media_type}-${it.id}`}
+                  key={`${it.media_type}-${it.id}-${it.seasonNumber ?? "title"}`}
                   className="group flex gap-4 p-3 rounded-2xl bg-surface border border-border hover:border-primary/40 transition"
                 >
                   <Link href={`/title/${it.media_type}/${it.id}`} className="shrink-0">
@@ -243,8 +288,12 @@ export function HistoryPage() {
                       {it.title}
                     </Link>
                     <div className="text-xs text-muted-foreground mt-1">
-                      {it.release_date ? new Date(it.release_date).getFullYear() : "—"} ·{" "}
-                      {it.media_type === "tv" ? "Serie" : "Film"}
+                      {ratingYear(it) ?? "—"} ·{" "}
+                      {it.seasonNumber != null
+                        ? `Staffel ${it.seasonNumber}`
+                        : it.media_type === "tv"
+                          ? "Serie"
+                          : "Film"}
                     </div>
                     <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--color-gold)]/15 border border-[var(--color-gold)]/30">
                       <Star className="size-3.5 text-[var(--color-gold)] fill-[var(--color-gold)]" />
@@ -257,8 +306,8 @@ export function HistoryPage() {
                     </p>
                   </div>
                   <button
-                    onClick={() => removeRating(it.id, it.media_type)}
-                    aria-label={`Bewertung für ${it.title} löschen`}
+                    onClick={() => removeRating(it.id, it.media_type, it.seasonNumber)}
+                    aria-label={`Bewertung für ${label} löschen`}
                     title="Bewertung löschen"
                     className="self-start size-9 grid place-items-center rounded-full hover:bg-destructive/10 hover:text-destructive transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
                   >

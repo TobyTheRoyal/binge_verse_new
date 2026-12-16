@@ -1067,9 +1067,46 @@ function mapRating(doc: RatingRecord) {
   return {
     ...mapSaved(doc),
     seasonNumber: doc.seasonNumber ?? null,
+    seasonAirDate: doc.seasonAirDate ?? null,
     rating: doc.rating,
     ratedAt: doc.updatedAt?.getTime?.() ?? doc.createdAt?.getTime?.() ?? Date.now(),
   };
+}
+
+async function getUserRatings(userId: string) {
+  const ratings = (await Rating.find({ userId }).sort({ updatedAt: -1 })).map(mapRating);
+  // Older ratings only stored the series premiere. Recover the season premiere
+  // from the first episode in one query, without changing the rating timestamp.
+  const missing = ratings.filter(
+    (rating) => rating.mediaType === "tv" && rating.seasonNumber != null && !rating.seasonAirDate,
+  );
+  if (!missing.length) return ratings;
+  const premieres = await EpisodeProgress.find({
+    userId,
+    tmdbId: { $in: [...new Set(missing.map((rating) => rating.tmdbId))] },
+    episodeNumber: 1,
+  })
+    .select("tmdbId seasonNumber airDate")
+    .lean();
+  const dates = new Map(
+    premieres.map((episode) => [`${episode.tmdbId}:${episode.seasonNumber}`, episode.airDate]),
+  );
+  await Promise.all(
+    missing.map(async (rating) => {
+      const date = dates.get(`${rating.tmdbId}:${rating.seasonNumber}`);
+      if (date) {
+        rating.seasonAirDate = date;
+        return;
+      }
+      // Progress may have been cleared. The metadata client coalesces requests
+      // for the same series and a missing date must never hide other ratings.
+      const series = await tmdb<TmdbDetails>(`/tv/${rating.tmdbId}`).catch(() => null);
+      rating.seasonAirDate =
+        series?.seasons?.find((season) => season.season_number === rating.seasonNumber)?.air_date ??
+        null;
+    }),
+  );
+  return ratings;
 }
 
 function mapTasteProfile(profile: BuiltTasteProfile) {
@@ -1265,14 +1302,15 @@ async function markMovieCompletedFromRating(input: RatingInput, userId: string) 
   });
 }
 
-async function markSeasonCompletedFromRating(input: RatingInput, userId: string) {
+async function markSeasonCompletedFromRating(
+  input: RatingInput,
+  userId: string,
+  seasonRaw: TmdbSeason,
+) {
   const seasonNumber = Number(input.seasonNumber);
   if (!Number.isFinite(seasonNumber)) return null;
 
-  const [seasonRaw, availableEpisodes] = await Promise.all([
-    getSeasonRaw(Number(input.tmdbId), seasonNumber),
-    getAvailableEpisodes(Number(input.tmdbId)),
-  ]);
+  const availableEpisodes = await getAvailableEpisodes(input.tmdbId);
   const seasonEpisodes = ((seasonRaw.episodes ?? []) as TmdbEpisode[])
     .map((episode: TmdbEpisode) => mapEpisode(episode))
     .filter(isEpisodeAvailable);
@@ -1664,9 +1702,7 @@ const resolvers: Resolvers = {
     ratings: async (_: unknown, args, context) => {
       const userId = authorizeUser(context, args.userId);
       if (!hasDb()) return [];
-      return Rating.find({ userId })
-        .sort({ updatedAt: -1 })
-        .then((docs) => docs.map(mapRating));
+      return getUserRatings(userId);
     },
     seasonDetails: async (_: unknown, args, context) => {
       const authUser = context?.user ?? null;
@@ -1954,6 +1990,14 @@ const resolvers: Resolvers = {
         seasonNumber: args.input.seasonNumber ?? null,
         rating: normalizeUserRating(args.input.rating),
       };
+      const season =
+        input.mediaType === "tv" && input.seasonNumber != null
+          ? await getSeasonRaw(input.tmdbId, input.seasonNumber)
+          : null;
+      const seasonAirDate =
+        season?.air_date ||
+        season?.episodes?.find((episode) => episode.episode_number === 1)?.air_date ||
+        null;
       const doc = await Rating.findOneAndUpdate(
         {
           userId,
@@ -1961,7 +2005,7 @@ const resolvers: Resolvers = {
           mediaType: input.mediaType,
           seasonNumber: input.seasonNumber ?? null,
         },
-        { $set: input },
+        { $set: { ...input, seasonAirDate } },
         { upsert: true, new: true },
       );
 
@@ -1973,10 +2017,10 @@ const resolvers: Resolvers = {
 
       if (input.mediaType === "movie") {
         await markMovieCompletedFromRating(input, userId);
-      } else if (input.seasonNumber != null) {
+      } else if (season) {
         await Promise.all([
           syncSeriesRatingFromSeasons(userId, input.tmdbId),
-          markSeasonCompletedFromRating(input, userId),
+          markSeasonCompletedFromRating(input, userId, season),
         ]);
       } else {
         await upsertWatchProgress({ ...input, status: "COMPLETED", totalEpisodes: 0 }, userId, {

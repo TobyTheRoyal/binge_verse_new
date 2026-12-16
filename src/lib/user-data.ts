@@ -22,6 +22,7 @@ export interface SavedItem {
 
 export interface RatingEntry extends SavedItem {
   seasonNumber?: number | null;
+  seasonAirDate?: string | null;
   rating: number;
   ratedAt: number;
 }
@@ -47,6 +48,7 @@ interface SavedItemResponse {
 
 interface RatingResponse extends SavedItemResponse {
   seasonNumber?: number | null;
+  seasonAirDate: string | null;
   rating: number;
   ratedAt: number;
 }
@@ -86,6 +88,7 @@ const savedFields = `
 const ratingFields = `
   ${savedFields}
   seasonNumber
+  seasonAirDate
   rating
   ratedAt
 `;
@@ -303,6 +306,7 @@ export function useRatings() {
       return data.ratings.map((entry) => ({
         ...fromSaved(entry),
         seasonNumber: entry.seasonNumber ?? null,
+        seasonAirDate: entry.seasonAirDate,
         rating: entry.rating,
         ratedAt: entry.ratedAt,
       })) as RatingEntry[];

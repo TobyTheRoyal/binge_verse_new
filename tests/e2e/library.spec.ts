@@ -80,6 +80,9 @@ test("two season ratings persist independently and the history shows one series 
   await page.goto("/title/tv/288673");
   const first = page.getByRole("button", { name: "Staffel 1: 7.5 von 10 Sternen", exact: true });
   const second = page.getByRole("button", { name: "Staffel 2: 9.5 von 10 Sternen", exact: true });
+  const cards = page.locator("section").filter({ hasText: "Staffel-Bewertungen" });
+  await expect(cards.getByText("2020", { exact: true })).toBeVisible();
+  await expect(cards.getByText("2021", { exact: true })).toBeVisible();
   await first.click();
   await expect(first).toHaveAttribute("aria-pressed", "true");
   await second.click();
@@ -102,6 +105,26 @@ test("two season ratings persist independently and the history shows one series 
     .getByRole("button", { name: "Bewertung für The Gentlemen löschen" })
     .locator("..");
   await expect(history).toContainText("8.5/10");
+  const year = page.getByRole("combobox", { name: "Erscheinungsjahr" });
+  await year.selectOption("2020");
+  await expect(page.getByText("2020 · Staffel 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("7.5/10", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("8.5/10", { exact: true })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Mindestbewertung" }).selectOption("9");
+  await expect(page.getByText("Keine Einträge.")).toBeVisible();
+  await year.selectOption("2021");
+  await expect(page.getByText("2021 · Staffel 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("9.5/10", { exact: true })).toHaveCount(1);
+  await page.getByRole("combobox", { name: "Mindestbewertung" }).selectOption("0");
+  await page.getByRole("button", { name: "Filme", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Bewertung für Dune löschen" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Serien", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Bewertung für The Gentlemen · Staffel 2 löschen" })
+    .click();
+  await expect(page.getByText("Keine Einträge.")).toBeVisible();
+  await year.selectOption("");
+  await expect(history).toContainText("7.5/10");
   await page.getByRole("button", { name: "Bewertung für The Gentlemen löschen" }).click();
   await expect(
     page.getByRole("button", { name: "Bewertung für The Gentlemen löschen" }),
@@ -137,10 +160,10 @@ test("individual and bulk episode tracking survive reloads and update Continue W
     .locator("..");
   await expect(continuing.getByRole("link", { name: /The Gentlemen.*S2E1/ })).toBeVisible();
   await page.goto("/title/tv/288673");
-  await page.getByRole("button", { name: "Staffel 2", exact: true }).click();
+  await page.getByRole("button", { name: "Staffel 2 · 2021", exact: true }).click();
   await expect(page.getByText("Zukunfts-Spoiler", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "S2E3 als gesehen markieren" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Staffel 0", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Staffel 0\b/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Staffel gesehen", exact: true }).click();
   await expect(page.getByText("2/2 verfügbare Episoden gesehen")).toBeVisible();
   await page.getByRole("button", { name: "zurücksetzen", exact: true }).click();

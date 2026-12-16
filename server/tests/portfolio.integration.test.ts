@@ -37,7 +37,7 @@ test(
               season_number: season,
               episode_number: index + 1,
               name: `Episode ${index + 1}`,
-              air_date: "2008-01-01",
+              air_date: season === 1 ? "2008-01-01" : "2009-03-08",
               runtime: 45,
             })),
           }),
@@ -47,7 +47,10 @@ test(
           JSON.stringify({
             id: 1396,
             name: "Breaking Bad",
-            seasons: [{ season_number: 1 }, { season_number: 2 }],
+            seasons: [
+              { season_number: 1, air_date: "2008-01-01" },
+              { season_number: 2, air_date: "2009-03-08" },
+            ],
             results: [],
           }),
         );
@@ -140,7 +143,8 @@ test(
       assert.notEqual(userA.id, userB.id);
       assert.equal(userA.isDemo, true);
       assert.equal(userA.isAdmin, false);
-      const ratingsQuery = "query($id:String!){ratings(userId:$id){tmdbId seasonNumber rating}}";
+      const ratingsQuery =
+        "query($id:String!){ratings(userId:$id){tmdbId seasonNumber seasonAirDate releaseDate rating}}";
       assert.equal((await gql(ratingsQuery, cookieA, { id: userA.id })).data.ratings.length, 8);
       assert.ok((await gql(ratingsQuery, cookieA, { id: userB.id })).errors?.length);
       assert.ok((await gql("{adminReleaseStats{drafts}}", cookieA)).errors?.length);
@@ -161,6 +165,7 @@ test(
             tmdbId: 1396,
             mediaType: "tv",
             title: "Breaking Bad",
+            releaseDate: "2008-01-01",
             seasonNumber,
             rating,
           },
@@ -176,6 +181,30 @@ test(
         series.map((entry: { rating: number }) => entry.rating).sort(),
         [7.5, 8.5, 9.5],
       );
+      const seasonTwo = (entry: { seasonNumber: number | null }) => entry.seasonNumber === 2;
+      assert.equal(series.find(seasonTwo).seasonAirDate, "2009-03-08");
+      assert.ok(
+        series.every((entry: { releaseDate: string }) => entry.releaseDate === "2008-01-01"),
+      );
+      // Simulate a rating created before season dates were saved.
+      const oldRating = { userId: userA.id, tmdbId: 1396, seasonNumber: 2 };
+      const ratings = client.db(dbName).collection("ratings");
+      assert.equal((await ratings.findOne(oldRating))?.seasonAirDate, "2009-03-08");
+      await ratings.updateOne(oldRating, { $unset: { seasonAirDate: "" } });
+      const legacy = await gql(ratingsQuery, cookieA, { id: userA.id });
+      assert.equal(legacy.data.ratings.find(seasonTwo).seasonAirDate, "2009-03-08");
+      // Visitor B has no progress for season two. Only the series metadata
+      // can supply the premiere for this older rating.
+      await ratings.insertOne({
+        ...oldRating,
+        userId: userB.id,
+        mediaType: "tv",
+        title: "Breaking Bad",
+        releaseDate: "2008-01-01",
+        rating: 7,
+      });
+      const withoutProgress = await gql(ratingsQuery, cookieB, { id: userB.id });
+      assert.equal(withoutProgress.data.ratings.find(seasonTwo).seasonAirDate, "2009-03-08");
       const progressQuery =
         "query($id:String!){watchProgress(userId:$id,tmdbId:1396,mediaType:tv){status watchedEpisodes nextEpisode{seasonNumber episodeNumber}}}";
       const ownProgress = await gql(progressQuery, cookieA, { id: userA.id });
