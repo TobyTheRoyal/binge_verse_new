@@ -36,8 +36,10 @@ for (const [path, heading] of [
       await expect(
         page.getByRole("button", { name: "Oppenheimer aus Watchlist entfernen" }),
       ).toHaveCount(1);
-    if (path === "/title/tv/288673")
+    if (path === "/title/tv/288673") {
       await expect(page.getByRole("button", { name: "S1E1 als gesehen markieren" })).toBeVisible();
+      await page.getByText("Warum dieser Match?").click();
+    }
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();

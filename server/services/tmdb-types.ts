@@ -61,6 +61,8 @@ interface TmdbPerson {
 }
 
 export interface TmdbDetails extends TmdbMedia {
+  belongs_to_collection?: { id: number; name: string } | null;
+  production_companies?: { id: number; name: string }[];
   tagline?: string;
   runtime?: number | null;
   episode_run_time?: number[];

@@ -136,6 +136,10 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
     }
     return send({
       ...item,
+      belongs_to_collection: [438631, 693134].includes(id)
+        ? { id: 21, name: "Dune Filmreihe" }
+        : null,
+      production_companies: [155, 900010].includes(id) ? [{ id: 12, name: "DC Comics" }] : [],
       tagline: "Ein neuer Blick auf vertraute Geschichten.",
       runtime: 120,
       number_of_episodes: id === 1396 ? 20 : 5,

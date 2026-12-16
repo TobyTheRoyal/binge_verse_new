@@ -64,6 +64,37 @@ export type MatchScore = {
   similarUserCount: Scalars["Int"]["output"];
   reasons: Array<Scalars["String"]["output"]>;
   insufficientData: Scalars["Boolean"]["output"];
+  explanation: Maybe<MatchExplanation>;
+};
+
+export type MatchExplanation = {
+  __typename?: "MatchExplanation";
+  prediction: Scalars["Int"]["output"];
+  ratingReason: Maybe<Scalars["String"]["output"]>;
+  comparisonCount: Scalars["Int"]["output"];
+  factors: Array<MatchFactor>;
+};
+
+export type MatchFactorKind =
+  "FRANCHISE" | "COLLECTION" | "ACTOR" | "DIRECTOR" | "CREATOR" | "GENRE" | "STORY";
+
+export type MatchFactor = {
+  __typename?: "MatchFactor";
+  kind: MatchFactorKind;
+  name: Scalars["String"]["output"];
+  preferenceScore: Maybe<Scalars["Int"]["output"]>;
+  count: Scalars["Int"]["output"];
+  highCount: Scalars["Int"]["output"];
+  averageRating: Scalars["Float"]["output"];
+  examples: Array<MatchExample>;
+};
+
+export type MatchExample = {
+  __typename?: "MatchExample";
+  tmdbId: Scalars["Int"]["output"];
+  mediaType: MediaType;
+  title: Scalars["String"]["output"];
+  rating: Scalars["Float"]["output"];
 };
 
 export type TastePreference = {
@@ -870,6 +901,10 @@ export type ResolversTypes = {
   Float: ResolverTypeWrapper<Scalars["Float"]["output"]>;
   MatchScore: ResolverTypeWrapper<MatchScore>;
   Boolean: ResolverTypeWrapper<Scalars["Boolean"]["output"]>;
+  MatchExplanation: ResolverTypeWrapper<MatchExplanation>;
+  MatchFactorKind: MatchFactorKind;
+  MatchFactor: ResolverTypeWrapper<MatchFactor>;
+  MatchExample: ResolverTypeWrapper<MatchExample>;
   TastePreference: ResolverTypeWrapper<TastePreference>;
   TasteDNAProfile: ResolverTypeWrapper<TasteDnaProfile>;
   ID: ResolverTypeWrapper<Scalars["ID"]["output"]>;
@@ -918,6 +953,9 @@ export type ResolversParentTypes = {
   Float: Scalars["Float"]["output"];
   MatchScore: MatchScore;
   Boolean: Scalars["Boolean"]["output"];
+  MatchExplanation: MatchExplanation;
+  MatchFactor: MatchFactor;
+  MatchExample: MatchExample;
   TastePreference: TastePreference;
   TasteDNAProfile: TasteDnaProfile;
   ID: Scalars["ID"]["output"];
@@ -991,6 +1029,41 @@ export type MatchScoreResolvers<
   similarUserCount?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
   reasons?: Resolver<Array<ResolversTypes["String"]>, ParentType, ContextType>;
   insufficientData?: Resolver<ResolversTypes["Boolean"], ParentType, ContextType>;
+  explanation?: Resolver<Maybe<ResolversTypes["MatchExplanation"]>, ParentType, ContextType>;
+};
+
+export type MatchExplanationResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["MatchExplanation"] =
+    ResolversParentTypes["MatchExplanation"],
+> = {
+  prediction?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  ratingReason?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
+  comparisonCount?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  factors?: Resolver<Array<ResolversTypes["MatchFactor"]>, ParentType, ContextType>;
+};
+
+export type MatchFactorResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["MatchFactor"] = ResolversParentTypes["MatchFactor"],
+> = {
+  kind?: Resolver<ResolversTypes["MatchFactorKind"], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  preferenceScore?: Resolver<Maybe<ResolversTypes["Int"]>, ParentType, ContextType>;
+  count?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  highCount?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  averageRating?: Resolver<ResolversTypes["Float"], ParentType, ContextType>;
+  examples?: Resolver<Array<ResolversTypes["MatchExample"]>, ParentType, ContextType>;
+};
+
+export type MatchExampleResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["MatchExample"] = ResolversParentTypes["MatchExample"],
+> = {
+  tmdbId?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  mediaType?: Resolver<ResolversTypes["MediaType"], ParentType, ContextType>;
+  title?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  rating?: Resolver<ResolversTypes["Float"], ParentType, ContextType>;
 };
 
 export type TastePreferenceResolvers<
@@ -1583,6 +1656,9 @@ export type MutationResolvers<
 export type Resolvers<ContextType = AuthContext> = {
   MediaItem?: MediaItemResolvers<ContextType>;
   MatchScore?: MatchScoreResolvers<ContextType>;
+  MatchExplanation?: MatchExplanationResolvers<ContextType>;
+  MatchFactor?: MatchFactorResolvers<ContextType>;
+  MatchExample?: MatchExampleResolvers<ContextType>;
   TastePreference?: TastePreferenceResolvers<ContextType>;
   TasteDNAProfile?: TasteDnaProfileResolvers<ContextType>;
   RatingBucket?: RatingBucketResolvers<ContextType>;

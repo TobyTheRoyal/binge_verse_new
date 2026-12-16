@@ -3,6 +3,7 @@ import type { MediaType } from "../../shared/catalog";
 import type {
   MediaItem as ApiMediaItem,
   MovieDetails,
+  MatchExplanation,
   Provider as ApiProvider,
   Episode,
   SeasonDetails as ApiSeasonDetails,
@@ -39,6 +40,7 @@ export interface MatchScore {
   similarUserScore?: number | null;
   similarUserCount?: number;
   reasons: string[];
+  explanation?: MatchExplanation | null;
   insufficientData: boolean;
 }
 
@@ -604,6 +606,20 @@ export async function getDetails({
             similarUserCount
             reasons
             insufficientData
+            explanation {
+              prediction
+              ratingReason
+              comparisonCount
+              factors {
+                kind
+                name
+                preferenceScore
+                count
+                highCount
+                averageRating
+                examples { tmdbId mediaType title rating }
+              }
+            }
           }
         }
       }

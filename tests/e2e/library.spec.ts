@@ -1,4 +1,4 @@
-import { test, expect, graphql, userId } from "./fixtures";
+import { test, expect, expectNoHorizontalOverflow, graphql, userId } from "./fixtures";
 
 type Progress = {
   watchProgress: {
@@ -67,6 +67,38 @@ test("a personal match updates after rating, changing and clearing a movie", asy
   await page.getByRole("button", { name: "zurücksetzen", exact: true }).click();
   await expect(badge).toHaveText(initial!);
   await expect(explanation).not.toContainText("Deine Bewertung von");
+});
+
+test("match explanation links ratings for the same collection, cast and franchise", async ({
+  demoPage: page,
+}, testInfo) => {
+  await page.goto("/title/movie/693134");
+  await page.getByText("Warum dieser Match?").click();
+  const panel = page.locator("details");
+  const collection = panel.getByRole("listitem").filter({ hasText: "Dune Filmreihe" });
+  await expect(collection.getByRole("link", { name: "Dune 8,5/10" })).toHaveAttribute(
+    "href",
+    "/title/movie/438631",
+  );
+  const cast = panel.getByRole("listitem").filter({ hasText: "Alex Example" });
+  await expect(cast).toContainText("8 weitere Titel");
+  await expect(cast).toContainText("6 davon bekamen mindestens 8/10");
+  await expect(cast).toContainText("Ø 8,4/10");
+  await expectNoHorizontalOverflow(page);
+  await panel.screenshot({ path: testInfo.outputPath("match.png") });
+  await panel.getByRole("button", { name: /Gemeinsamkeiten anzeigen/ }).click();
+  await expect(panel.getByText("Genre", { exact: true }).first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await collection.getByRole("link").click();
+  await expect(page).toHaveURL(/\/title\/movie\/438631$/);
+  await page.getByText("Warum dieser Match?").click();
+  await expect(panel.getByRole("link", { name: "Dune 8,5/10" })).toHaveCount(0);
+  await expect(panel).toContainText("7 weitere Titel");
+  await page.goto("/title/movie/900010");
+  await page.getByText("Warum dieser Match?").click();
+  const franchise = panel.getByRole("listitem").filter({ hasText: "Franchise" });
+  await expect(franchise).toContainText("DC");
+  await expect(franchise.getByRole("link", { name: "The Dark Knight 9/10" })).toBeVisible();
 });
 
 test("movies can be completed without submitting any rating", async ({ demoPage: page }) => {

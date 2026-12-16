@@ -1,5 +1,6 @@
 import { discoverParameters } from "./services/discover.js";
 import { personalMatch, preferenceScore } from "./services/personal-match.js";
+import { franchisesFor, matchEvidence } from "./services/match-explanation.js";
 import { config } from "./config.js";
 import {
   WATCH_STATUSES,
@@ -39,6 +40,8 @@ import type { WatchProgressDocument } from "./db/models.js";
 import type { AuthContext } from "./auth.js";
 import type {
   Resolvers,
+  MatchExample,
+  MatchExplanation,
   WatchProgressInput,
   RatingInput,
   ReleaseEventInput,
@@ -138,7 +141,7 @@ type BuiltTasteProfile = {
   useViewingSignals: boolean;
 };
 
-type ScoringProfile = BuiltTasteProfile & { titleRatings: ReadonlyMap<string, number> };
+type ScoringProfile = BuiltTasteProfile & { titleRatings: ReadonlyMap<string, MatchExample> };
 
 type MatchScoreResult = {
   score: number | null;
@@ -151,6 +154,7 @@ type MatchScoreResult = {
   similarUserScore: number | null;
   similarUserCount: number;
   reasons: string[];
+  explanation: MatchExplanation | null;
   insufficientData: boolean;
 };
 
@@ -282,6 +286,10 @@ async function fetchTasteDetails(mediaType: MediaType, tmdbId: number) {
   const raw = await tmdb<TmdbDetails>(`/${mediaType}/${tmdbId}`, {
     append_to_response: "credits,keywords",
   });
+  return tasteDetails(raw, mediaType);
+}
+
+function tasteDetails(raw: TmdbDetails, mediaType: MediaType) {
   const crew = raw.credits?.crew ?? [];
   const directors =
     mediaType === "movie"
@@ -291,6 +299,8 @@ async function fetchTasteDetails(mediaType: MediaType, tmdbId: number) {
       : (raw.created_by ?? []).map((member) => ({ id: String(member.id), name: member.name }));
 
   return {
+    franchises: franchisesFor(raw),
+    collection: raw.belongs_to_collection ?? null,
     genres: (raw.genres ?? []).map((genre) => ({
       id: Number(genre.id),
       name: genre.id === 10749 ? "Romantik" : genre.name,
@@ -361,7 +371,7 @@ async function loadTasteSource(userId: string) {
   const [ratings, progress] = await Promise.all([
     Rating.find({ userId })
       .sort({ updatedAt: -1, _id: 1 })
-      .select("tmdbId mediaType seasonNumber rating updatedAt")
+      .select("tmdbId mediaType seasonNumber rating title updatedAt")
       .lean(),
     WatchProgress.find({ userId })
       .sort({ tmdbId: 1, mediaType: 1 })
@@ -371,7 +381,7 @@ async function loadTasteSource(userId: string) {
   const sourceHash = createHash("sha256")
     .update(
       JSON.stringify({
-        preferenceVersion: 2,
+        preferenceVersion: 3,
         ratings: ratings.map((rating) => [
           rating.tmdbId,
           rating.mediaType,
@@ -397,7 +407,10 @@ async function buildTasteProfile(userId: string, force = false): Promise<Scoring
   // Series already have a single aggregate rating. Keep this lookup local to
   // the request and reuse the records read for cache validation.
   const titleRatings = new Map(
-    usableRatings.map((item) => [matchItemKey(item.mediaType, item.tmdbId), item.rating]),
+    usableRatings.map(({ mediaType, tmdbId, title, rating }) => [
+      matchItemKey(mediaType, tmdbId),
+      { mediaType, tmdbId, title, rating },
+    ]),
   );
   if (!force) {
     const cached = await TasteProfile.findOne({ userId, sourceHash }).lean();
@@ -526,6 +539,8 @@ function getMatchItemKey(item: {
 }
 
 type MatchItem = {
+  franchises?: string[];
+  collection?: TmdbDetails["belongs_to_collection"];
   id?: number;
   tmdbId?: number;
   mediaType?: MediaType;
@@ -545,6 +560,8 @@ type MatchItem = {
 
 function matchFeatures(item: MatchItem) {
   return {
+    franchises: item.franchises ?? [],
+    collectionId: item.collection?.id ?? null,
     genreIds: item.genres?.map((genre) => genre.id) ?? item.genreIds ?? item.genre_ids ?? [],
     actorIds: (item.cast ?? []).map((actor) => String(actor.id)),
     directorIds: (item.directors ?? []).map((director) => String(director.id)),
@@ -560,9 +577,10 @@ function scoreFromProfile(
   profile: ScoringProfile,
   item: MatchItem,
   socialSignal?: MatchSocialSignal | null,
+  explain = false,
 ): MatchScoreResult {
   const key = getMatchItemKey(item) ?? "";
-  const ownRating = profile.titleRatings.get(key);
+  const ownRating = profile.titleRatings.get(key)?.rating;
   if (ownRating == null && (profile.ratingCount < 3 || profile.confidence < 20)) {
     return {
       score: null,
@@ -575,6 +593,7 @@ function scoreFromProfile(
       similarUserCount: 0,
       reasons: ["Bewerte mindestens 3 Titel, um personalisierte TasteMatch-Scores freizuschalten."],
       insufficientData: true,
+      explanation: null,
     };
   }
 
@@ -723,6 +742,9 @@ function scoreFromProfile(
     similarUserScore,
     similarUserCount: socialSignal?.similarUserCount ?? 0,
     reasons: reasons.slice(0, 4),
+    explanation: explain
+      ? { prediction, ratingReason: reason, ...matchEvidence(key, item, profile) }
+      : null,
     insufficientData: false,
   };
 }
@@ -1629,27 +1651,9 @@ const resolvers: Resolvers = {
         inWatchlist = Boolean(saved);
       }
       const detailScoreItem = {
-        id: raw.id,
+        id: args.id,
         mediaType: args.media,
-        title: raw.title ?? raw.name ?? "Untitled",
-        overview: raw.overview ?? "",
-        genres: raw.genres ?? [],
-        voteAverage: raw.vote_average ?? 0,
-        popularity: raw.popularity ?? 0,
-        cast: (raw.credits?.cast ?? []).slice(0, 8).map((member) => ({
-          id: String(member.id),
-          name: member.name,
-        })),
-        directors:
-          args.media === "movie"
-            ? (raw.credits?.crew ?? [])
-                .filter((member) => member.job === "Director")
-                .map((member) => ({ id: String(member.id), name: member.name }))
-            : (raw.created_by ?? []).map((member) => ({
-                id: String(member.id),
-                name: member.name,
-              })),
-        storyThemes: extractStoryThemes(raw),
+        ...tasteDetails(raw, args.media),
       };
       const detailMatchScore =
         effectiveUserId && hasDb()
@@ -1660,7 +1664,8 @@ const resolvers: Resolvers = {
               scoreFromProfile(
                 profile,
                 detailScoreItem,
-                socialContext.signals.get(matchItemKey(args.media, Number(raw.id))),
+                socialContext.signals.get(matchItemKey(args.media, args.id)),
+                true,
               ),
             )
           : null;
@@ -1838,16 +1843,16 @@ const resolvers: Resolvers = {
         popularity: args.item.popularity ?? 0,
         genreIds: args.item.genreIds ?? [],
       };
-      const [profile, socialContext] = await Promise.all([
+      const [profile, socialContext, metadata] = await Promise.all([
         buildTasteProfile(userId),
         buildMatchSocialContext(userId, [scoreItem]),
+        fetchTasteDetails(args.item.mediaType, args.item.tmdbId).catch(() => null),
       ]);
       return scoreFromProfile(
         profile,
-        {
-          ...scoreItem,
-        },
+        { ...scoreItem, ...metadata },
         socialContext.signals.get(getMatchItemKey(scoreItem) ?? ""),
+        true,
       );
     },
     releaseEvents: async (_: unknown, args, context) => {

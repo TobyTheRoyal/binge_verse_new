@@ -20,6 +20,7 @@ import { formatRating } from "@/lib/format-rating";
 import { releaseYear } from "@/lib/release-year";
 import { TMDB_IMG, posterUrl } from "@/lib/media-assets";
 import { MatchScore } from "@/components/MatchScore";
+import { MatchExplanation } from "@/components/MatchExplanation";
 import { useAuth } from "@/lib/auth-context";
 import { getDetails, getSeasonDetails, type EpisodeInfo } from "@/lib/tmdb.functions";
 import { useWatchlist, useRatings, useWatchProgress, type WatchStatus } from "@/lib/user-data";
@@ -285,35 +286,7 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
                 )}
               </div>
 
-              {d.match_score && d.match_score.reasons.length > 0 && (
-                <details className="max-w-xl rounded-2xl border border-border bg-surface/80 p-4">
-                  <summary className="cursor-pointer text-sm font-bold">
-                    Warum dieser Match?
-                  </summary>
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                    {typeof d.match_score.tasteScore === "number" && (
-                      <span className="rounded-full border border-border bg-background/80 px-2.5 py-1">
-                        TasteDNA {d.match_score.tasteScore}%
-                      </span>
-                    )}
-                    {typeof d.match_score.similarUserScore === "number" && (
-                      <span className="rounded-full border border-border bg-background/80 px-2.5 py-1">
-                        Ähnliche User {d.match_score.similarUserScore}%
-                      </span>
-                    )}
-                    {typeof d.match_score.communityScore === "number" && (
-                      <span className="rounded-full border border-border bg-background/80 px-2.5 py-1">
-                        Community {d.match_score.communityScore}%
-                      </span>
-                    )}
-                  </div>
-                  <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-                    {d.match_score.reasons.map((reason) => (
-                      <li key={reason}>{reason}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
+              {d.match_score && <MatchExplanation key={`${media}-${id}`} score={d.match_score} />}
 
               <div className="flex flex-wrap gap-2">
                 {d.genres.map((g) => (

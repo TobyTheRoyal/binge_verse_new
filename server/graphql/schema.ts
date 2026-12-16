@@ -49,6 +49,33 @@ export const typeDefs = /* GraphQL */ `
     similarUserCount: Int!
     reasons: [String!]!
     insufficientData: Boolean!
+    explanation: MatchExplanation
+  }
+
+  type MatchExplanation {
+    prediction: Int!
+    ratingReason: String
+    comparisonCount: Int!
+    factors: [MatchFactor!]!
+  }
+
+  enum MatchFactorKind { FRANCHISE COLLECTION ACTOR DIRECTOR CREATOR GENRE STORY }
+
+  type MatchFactor {
+    kind: MatchFactorKind!
+    name: String!
+    preferenceScore: Int
+    count: Int!
+    highCount: Int!
+    averageRating: Float!
+    examples: [MatchExample!]!
+  }
+
+  type MatchExample {
+    tmdbId: Int!
+    mediaType: MediaType!
+    title: String!
+    rating: Float!
   }
 
   type TastePreference {
