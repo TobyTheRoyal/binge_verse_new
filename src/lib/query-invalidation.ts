@@ -14,6 +14,8 @@ const VIEWING_QUERY_ROOTS = [
   "browse",
   "release-events",
   "home-release-events",
+  "home-watchlist-release-events",
+  "watchlist-release-events",
   "release-events-title",
 ];
 

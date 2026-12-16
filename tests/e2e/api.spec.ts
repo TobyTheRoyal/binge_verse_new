@@ -1,4 +1,27 @@
 import { test, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+
+test("the first rating unlocks only that title and media type", async ({ request }) => {
+  const response = await request.post("/api/register", {
+    data: { name: "Match Test", email: `${randomUUID()}@binge.test`, password: randomUUID() },
+  });
+  expect(response.status()).toBe(201);
+  const rating = await request.post("/graphql", {
+    data: {
+      query:
+        'mutation{rateMovie(input:{tmdbId:900004,mediaType:movie,title:"Katalogfilm 05",rating:9}){rating}}',
+    },
+  });
+  expect((await rating.json()).data.rateMovie.rating).toBe(9);
+  const query =
+    "{matchScores(items:[{tmdbId:900004,mediaType:movie},{tmdbId:900004,mediaType:tv},{tmdbId:603,mediaType:movie}]){score insufficientData}}";
+  const { data } = await (await request.post("/graphql", { data: { query } })).json();
+  const [rated, series, other] = data.matchScores;
+  expect(rated.insufficientData).toBe(false);
+  expect(rated.score).toBeGreaterThan(90);
+  expect(series).toEqual({ score: null, insufficientData: true });
+  expect(other).toEqual({ score: null, insufficientData: true });
+});
 
 test("API contract: JSON writes, exact origins, security headers and non-SPA 404s", async ({
   request,

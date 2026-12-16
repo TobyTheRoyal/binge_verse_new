@@ -1,4 +1,5 @@
 import { discoverParameters } from "./services/discover.js";
+import { personalMatch, preferenceScore } from "./services/personal-match.js";
 import { config } from "./config.js";
 import {
   WATCH_STATUSES,
@@ -132,9 +133,12 @@ type BuiltTasteProfile = {
   actorPreferences: TastePreference[];
   directorPreferences: TastePreference[];
   storyPreferences: TastePreference[];
+  ratedTitleFeatures: Record<string, ReturnType<typeof matchFeatures>>;
   excludedGenres: number[];
   useViewingSignals: boolean;
 };
+
+type ScoringProfile = BuiltTasteProfile & { titleRatings: ReadonlyMap<string, number> };
 
 type MatchScoreResult = {
   score: number | null;
@@ -298,8 +302,8 @@ async function fetchTasteDetails(mediaType: MediaType, tmdbId: number) {
     })),
     directors,
     storyThemes: extractStoryThemes(raw),
-    runtime: raw.runtime ?? raw.episode_run_time?.[0] ?? 0,
-    numberOfEpisodes: raw.number_of_episodes ?? 0,
+    voteAverage: raw.vote_average ?? 0,
+    popularity: raw.popularity ?? 0,
   };
 }
 
@@ -340,22 +344,23 @@ function preferenceList(
     .filter((item) => item.observations >= minObservations)
     .map((item) => {
       const confidence = clamp(item.observations / 5, 0.25, 1);
+      const averageRating = item.ratingTotal / item.observations;
       return {
         id: item.id,
         name: item.name,
-        score: Math.round(clamp(50 + item.total * 12 * confidence, 0, 100)),
+        score: preferenceScore(item.total, averageRating, confidence),
         observations: Math.round(item.observations),
-        averageRating: Number((item.ratingTotal / Math.max(item.observations, 1)).toFixed(1)),
+        averageRating: Number(averageRating.toFixed(1)),
       };
     })
     .sort((a, b) => b.score - a.score || b.observations - a.observations)
     .slice(0, limit);
 }
 
-async function tasteSourceHash(userId: string) {
+async function loadTasteSource(userId: string) {
   const [ratings, progress] = await Promise.all([
     Rating.find({ userId })
-      .sort({ tmdbId: 1, mediaType: 1, seasonNumber: 1 })
+      .sort({ updatedAt: -1, _id: 1 })
       .select("tmdbId mediaType seasonNumber rating updatedAt")
       .lean(),
     WatchProgress.find({ userId })
@@ -363,9 +368,10 @@ async function tasteSourceHash(userId: string) {
       .select("tmdbId mediaType status updatedAt lastActivityAt")
       .lean(),
   ]);
-  return createHash("sha256")
+  const sourceHash = createHash("sha256")
     .update(
       JSON.stringify({
+        preferenceVersion: 2,
         ratings: ratings.map((rating) => [
           rating.tmdbId,
           rating.mediaType,
@@ -382,18 +388,22 @@ async function tasteSourceHash(userId: string) {
       }),
     )
     .digest("hex");
+  return { sourceHash, usableRatings: ratings.filter((rating) => rating.seasonNumber == null) };
 }
 
-async function buildTasteProfile(userId: string, force = false): Promise<BuiltTasteProfile> {
+async function buildTasteProfile(userId: string, force = false): Promise<ScoringProfile> {
   assertDb();
-  const sourceHash = await tasteSourceHash(userId);
+  const { sourceHash, usableRatings } = await loadTasteSource(userId);
+  // Series already have a single aggregate rating. Keep this lookup local to
+  // the request and reuse the records read for cache validation.
+  const titleRatings = new Map(
+    usableRatings.map((item) => [matchItemKey(item.mediaType, item.tmdbId), item.rating]),
+  );
   if (!force) {
     const cached = await TasteProfile.findOne({ userId, sourceHash }).lean();
-    if (cached) return cached as unknown as BuiltTasteProfile;
+    if (cached) return { ...(cached as unknown as BuiltTasteProfile), titleRatings };
   }
 
-  const ratings = await Rating.find({ userId }).sort({ updatedAt: -1 }).lean();
-  const usableRatings = ratings.filter((rating) => rating.seasonNumber == null);
   const ratingCount = usableRatings.length;
   const averageRating =
     usableRatings.reduce((sum: number, item) => sum + Number(item.rating ?? 0), 0) /
@@ -404,6 +414,7 @@ async function buildTasteProfile(userId: string, force = false): Promise<BuiltTa
   const directorMap: Parameters<typeof preferenceList>[0] = new Map();
   const storyMap: Parameters<typeof preferenceList>[0] = new Map();
   const mediaTypeCounts = new Map<MediaType, number>();
+  const ratedTitleFeatures: BuiltTasteProfile["ratedTitleFeatures"] = {};
 
   const details = await Promise.all(
     usableRatings.slice(0, 80).map(async (rating) => {
@@ -417,6 +428,10 @@ async function buildTasteProfile(userId: string, force = false): Promise<BuiltTa
 
   for (const entry of details) {
     if (!entry.details) continue;
+    // List responses omit cast and crew. Reuse the metadata already read for
+    // the profile so recent ratings get the same match on cards and details.
+    const key = matchItemKey(entry.rating.mediaType, entry.rating.tmdbId);
+    ratedTitleFeatures[key] = matchFeatures(entry.details);
     const rating = Number(entry.rating.rating ?? 0);
     const affinity = clamp((rating - averageRating) / 1.8, -2, 2);
     mediaTypeCounts.set(
@@ -478,6 +493,7 @@ async function buildTasteProfile(userId: string, force = false): Promise<BuiltTa
     actorPreferences,
     directorPreferences,
     storyPreferences,
+    ratedTitleFeatures,
     excludedGenres,
     useViewingSignals: true,
   };
@@ -489,7 +505,7 @@ async function buildTasteProfile(userId: string, force = false): Promise<BuiltTa
       { upsert: true, new: true },
     );
   }
-  return profile;
+  return { ...profile, titleRatings };
 }
 
 function matchItemKey(mediaType: MediaType, tmdbId: number) {
@@ -509,28 +525,45 @@ function getMatchItemKey(item: {
     : null;
 }
 
+type MatchItem = {
+  id?: number;
+  tmdbId?: number;
+  mediaType?: MediaType;
+  media_type?: MediaType;
+  title?: string;
+  genreIds?: number[];
+  genre_ids?: number[];
+  genres?: { id: number; name: string }[];
+  voteAverage?: number;
+  vote_average?: number;
+  popularity?: number;
+  overview?: string;
+  cast?: { id: number | string; name: string }[];
+  directors?: { id: number | string; name: string }[];
+  storyThemes?: { id: string; name: string }[];
+};
+
+function matchFeatures(item: MatchItem) {
+  return {
+    genreIds: item.genres?.map((genre) => genre.id) ?? item.genreIds ?? item.genre_ids ?? [],
+    actorIds: (item.cast ?? []).map((actor) => String(actor.id)),
+    directorIds: (item.directors ?? []).map((director) => String(director.id)),
+    storyIds: (item.storyThemes ?? extractStoryThemes({ overview: item.overview })).map(
+      (theme) => theme.id,
+    ),
+    voteAverage: item.voteAverage ?? item.vote_average ?? 0,
+    popularity: item.popularity ?? 0,
+  };
+}
+
 function scoreFromProfile(
-  profile: BuiltTasteProfile,
-  item: {
-    id?: number;
-    tmdbId?: number;
-    mediaType?: MediaType;
-    media_type?: MediaType;
-    title?: string;
-    genreIds?: number[];
-    genre_ids?: number[];
-    genres?: { id: number; name: string }[];
-    voteAverage?: number;
-    vote_average?: number;
-    popularity?: number;
-    overview?: string;
-    cast?: { id: number | string; name: string }[];
-    directors?: { id: number | string; name: string }[];
-    storyThemes?: { id: string; name: string }[];
-  },
+  profile: ScoringProfile,
+  item: MatchItem,
   socialSignal?: MatchSocialSignal | null,
 ): MatchScoreResult {
-  if (profile.ratingCount < 3 || profile.confidence < 20) {
+  const key = getMatchItemKey(item) ?? "";
+  const ownRating = profile.titleRatings.get(key);
+  if (ownRating == null && (profile.ratingCount < 3 || profile.confidence < 20)) {
     return {
       score: null,
       ...matchScoreMeta(null),
@@ -545,10 +578,8 @@ function scoreFromProfile(
     };
   }
 
-  const genreIds = [
-    ...(item.genreIds ?? item.genre_ids ?? []),
-    ...((item.genres ?? []).map((genre) => genre.id) ?? []),
-  ];
+  const { genreIds, actorIds, directorIds, storyIds, voteAverage, popularity } =
+    profile.ratedTitleFeatures?.[key] ?? matchFeatures(item);
   const genrePrefs = new Map(profile.genrePreferences.map((pref) => [Number(pref.id), pref]));
   const actorPrefs = new Map(profile.actorPreferences.map((pref) => [pref.id, pref]));
   const directorPrefs = new Map(profile.directorPreferences.map((pref) => [pref.id, pref]));
@@ -562,32 +593,29 @@ function scoreFromProfile(
     : 50;
   const excludedPenalty = genreIds.some((id) => profile.excludedGenres.includes(id)) ? 12 : 0;
 
-  const matchedActors = (item.cast ?? [])
-    .map((actor) => actorPrefs.get(String(actor.id)))
+  const matchedActors = actorIds
+    .map((id) => actorPrefs.get(id))
     .filter(Boolean) as TastePreference[];
   const actorScore = matchedActors.length
     ? matchedActors.reduce((sum, pref) => sum + pref.score, 0) / matchedActors.length
     : 50;
 
-  const matchedDirectors = (item.directors ?? [])
-    .map((director) => directorPrefs.get(String(director.id)))
+  const matchedDirectors = directorIds
+    .map((id) => directorPrefs.get(id))
     .filter(Boolean) as TastePreference[];
   const directorScore = matchedDirectors.length
     ? matchedDirectors.reduce((sum, pref) => sum + pref.score, 0) / matchedDirectors.length
     : 50;
 
-  const matchedStories = [
-    ...(item.storyThemes ?? []),
-    ...extractStoryThemes({ overview: item.overview ?? "" }),
-  ]
-    .map((theme) => storyPrefs.get(theme.id))
+  const matchedStories = storyIds
+    .map((id) => storyPrefs.get(id))
     .filter(Boolean) as TastePreference[];
   const storyScore = matchedStories.length
     ? matchedStories.reduce((sum, pref) => sum + pref.score, 0) / matchedStories.length
     : 50;
 
-  const qualityScore = clamp(Number(item.voteAverage ?? item.vote_average ?? 0) * 10, 35, 95);
-  const popularityScore = clamp(Math.log10(Number(item.popularity ?? 0) + 1) * 25, 30, 90);
+  const qualityScore = clamp(voteAverage * 10, 35, 95);
+  const popularityScore = clamp(Math.log10(popularity + 1) * 25, 30, 90);
   const mediaType = item.mediaType ?? item.media_type;
   const mediaTypeBonus = mediaType && mediaType === profile.favoriteMediaType ? 3 : 0;
 
@@ -629,7 +657,7 @@ function scoreFromProfile(
       : 0.1 * clamp((socialSignal?.communityRatingCount ?? 0) / 8, 0.25, 1);
   const tasteWeight = Math.max(0.55, 1 - similarWeight - communityWeight);
   const weightTotal = tasteWeight + similarWeight + communityWeight;
-  const score = Math.round(
+  const prediction = Math.round(
     clamp(
       (tasteScore * tasteWeight +
         (similarUserScore ?? 50) * similarWeight +
@@ -639,12 +667,16 @@ function scoreFromProfile(
       100,
     ),
   );
+  const { score, reason } = personalMatch(prediction, ownRating);
   const meta = matchScoreMeta(score);
   const reasons = [
     ...matchedGenres
       .filter((pref) => pref.score >= 60)
       .slice(0, 2)
-      .map((pref) => `Du bewertest ${pref.name} überdurchschnittlich gut.`),
+      .map(
+        (pref) =>
+          `Du bewertest ${pref.name} im Schnitt mit ${String(pref.averageRating).replace(".", ",")}/10.`,
+      ),
     ...matchedStories
       .filter((pref) => pref.score >= 60)
       .slice(0, 1)
@@ -680,6 +712,7 @@ function scoreFromProfile(
     );
   }
 
+  if (reason) reasons.unshift(reason);
   return {
     score,
     ...meta,
@@ -694,10 +727,7 @@ function scoreFromProfile(
   };
 }
 
-async function scoreMediaBatchForContext<T extends Parameters<typeof scoreFromProfile>[1]>(
-  items: T[],
-  context: AuthContext,
-) {
+async function scoreMediaBatchForContext<T extends MatchItem>(items: T[], context: AuthContext) {
   const user = context?.user ?? null;
   if (!user || !hasDb() || !items.length) return items;
   const [profile, socialContext] = await Promise.all([
@@ -1189,8 +1219,10 @@ async function personalizedRecommendationSections(
   }
 
   const watched = await WatchProgress.find({ userId }).select("tmdbId mediaType status").lean();
-  const rated = await Rating.find({ userId, seasonNumber: null }).select("tmdbId mediaType").lean();
-  const blocked = new Set([...watched, ...rated].map((item) => `${item.mediaType}:${item.tmdbId}`));
+  const blocked = new Set([
+    ...profile.titleRatings.keys(),
+    ...watched.map((item) => matchItemKey(item.mediaType, item.tmdbId)),
+  ]);
   const topGenres = profile.genrePreferences
     .filter((genre) => genre.score >= 60)
     .slice(0, 3)
@@ -1566,7 +1598,7 @@ const resolvers: Resolvers = {
       }
 
       const raw = await tmdb<TmdbDetails>(`/${args.media}/${args.id}`, {
-        append_to_response: "credits,recommendations,videos,watch/providers,external_ids",
+        append_to_response: "credits,keywords,recommendations,videos,watch/providers,external_ids",
       });
 
       const imdbId = raw.external_ids?.imdb_id ?? raw.imdb_id ?? null;

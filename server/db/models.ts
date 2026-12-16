@@ -179,6 +179,7 @@ const tasteProfileSchema = new Schema(
     actorPreferences: { type: [Schema.Types.Mixed], default: [] },
     directorPreferences: { type: [Schema.Types.Mixed], default: [] },
     storyPreferences: { type: [Schema.Types.Mixed], default: [] },
+    ratedTitleFeatures: { type: Schema.Types.Mixed, default: {} },
     excludedGenres: { type: [Number], default: [] },
     useViewingSignals: { type: Boolean, default: true },
   },

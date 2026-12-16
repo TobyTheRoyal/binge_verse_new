@@ -40,6 +40,35 @@ test("a half-star movie rating persists, completes the title and removes it from
   ).toHaveCount(0);
 });
 
+test("a personal match updates after rating, changing and clearing a movie", async ({
+  demoPage: page,
+}) => {
+  await page.goto("/title/movie/603");
+  const badge = page.getByRole("status", { name: "Persönlicher Match" });
+  await expect(badge).toHaveText(/^\d+%$/);
+  const initial = await badge.textContent();
+  await page.getByText("Warum dieser Match?").click();
+  const explanation = page.locator("details");
+  await page
+    .getByRole("button", { name: "Deine Bewertung: 9 von 10 Sternen", exact: true })
+    .click();
+  await expect(explanation).toContainText("Deine Bewertung von 9/10");
+  await expect(badge).toHaveText(/^9[1-9]%$/);
+  const batch = await graphql<{ matchScores: { score: number }[] }>(
+    page.request,
+    "{matchScores(items:[{tmdbId:603,mediaType:movie}]){score}}",
+  );
+  await expect(badge).toHaveText(`${batch.matchScores[0].score}%`);
+  await page
+    .getByRole("button", { name: "Deine Bewertung: 3 von 10 Sternen", exact: true })
+    .click();
+  await expect(explanation).toContainText("Deine Bewertung von 3/10");
+  await expect(badge).toHaveText(/^[23]\d%$/);
+  await page.getByRole("button", { name: "zurücksetzen", exact: true }).click();
+  await expect(badge).toHaveText(initial!);
+  await expect(explanation).not.toContainText("Deine Bewertung von");
+});
+
 test("movies can be completed without submitting any rating", async ({ demoPage: page }) => {
   await page.goto("/title/movie/603");
   await page.getByRole("combobox", { name: "Watch Status", exact: true }).selectOption("COMPLETED");
@@ -94,6 +123,8 @@ test("two season ratings persist independently and the history shows one series 
   await page.reload();
   await expect(first).toHaveAttribute("aria-pressed", "true");
   await expect(second).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Warum dieser Match?").click();
+  await expect(page.locator("details")).toContainText("Deine Bewertung von 8,5/10");
   await expect(page.getByRole("combobox", { name: "Watch Status", exact: true })).toHaveValue(
     "COMPLETED",
   );

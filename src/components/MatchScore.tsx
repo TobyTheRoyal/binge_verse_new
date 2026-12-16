@@ -24,7 +24,11 @@ export function MatchScore({
   if (size === "large") {
     return (
       <div className={`inline-flex items-center gap-3 rounded-xl border px-4 py-3 ${classes}`}>
-        <div className="grid size-12 place-items-center rounded-full border border-current/25 text-lg font-black">
+        <div
+          role="status"
+          aria-label="Persönlicher Match"
+          className="grid size-12 place-items-center rounded-full border border-current/25 text-lg font-black"
+        >
           {value}
         </div>
         <div>
