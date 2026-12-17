@@ -1,9 +1,11 @@
 import type { MatchExample, MatchFactor, MatchFactorKind } from "../../shared/api.generated.js";
+import type { MediaType } from "../../shared/catalog.js";
+import { DCU_NAME, sagasFor } from "../../shared/discovery.js";
 import type { TmdbDetails } from "./tmdb-types.js";
 
 // Only use explicit credits and tags. A superhero genre, title or a shared
 // parent studio alone cannot distinguish Marvel, DC or unrelated productions.
-export function franchisesFor(raw: TmdbDetails) {
+export function franchisesFor(raw: TmdbDetails, mediaType?: MediaType) {
   const names = [
     ...(raw.production_companies ?? []),
     ...(raw.keywords?.keywords ?? []),
@@ -24,7 +26,14 @@ export function franchisesFor(raw: TmdbDetails) {
     franchises.push("Marvel");
   if (names.some((name) => dc.test(name) || /^based on dc comics?$/.test(name)))
     franchises.push("DC");
-  return franchises;
+  if (mediaType) {
+    for (const saga of sagasFor(mediaType, raw.id)) {
+      // Preserve the broader brand overlaps if no same-universe examples exist.
+      if (saga.id === "dcu") franchises.unshift(saga.name);
+      franchises.push(saga.brand ?? saga.name);
+    }
+  }
+  return [...new Set(franchises)];
 }
 
 type Features = {
@@ -87,6 +96,8 @@ export function matchEvidence(
     });
   }
   for (const name of target.franchises ?? []) {
+    if (name === "DC" && factors.some((f) => f.kind === "FRANCHISE" && f.name === DCU_NAME))
+      continue;
     add("FRANCHISE", name, (entry) => entry.franchises.includes(name));
   }
   const collection = target.collection;

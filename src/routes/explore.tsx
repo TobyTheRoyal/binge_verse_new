@@ -18,6 +18,11 @@ export default function ExplorePage({ kind, id }: { kind?: string; id?: string }
 function DirectoryPage() {
   const [query, search] = useState("");
   const { seen } = useViewing();
+  const localMatches = sagas.filter((s) =>
+    [s.name, s.id, s.id === "dcu" ? "DC Studios" : ""].some((s) =>
+      s.toLowerCase().includes(query.toLowerCase()),
+    ),
+  );
   const result = useQuery({
     queryKey: ["directory", query],
     enabled: query.length >= 2,
@@ -55,7 +60,20 @@ function DirectoryPage() {
             {(["people", "collections"] as const).map((key) => (
               <section key={key} className="panel">
                 <h2>{key === "people" ? "Personen" : "Filmreihen"}</h2>
-                {!result.data[key].length && <p className="hint">Keine Treffer</p>}
+                {key === "collections" &&
+                  localMatches.map((s) => (
+                    <Link
+                      className="entry hover:text-primary"
+                      key={s.id}
+                      href={"/collection/" + s.id}
+                    >
+                      {s.name}
+                      <ArrowUpRight size={16} />
+                    </Link>
+                  ))}
+                {!result.data[key].length && (key !== "collections" || !localMatches.length) && (
+                  <p className="hint">Keine Treffer</p>
+                )}
                 {result.data[key].map((p) => (
                   <Link
                     key={p.id}
@@ -84,7 +102,10 @@ function DirectoryPage() {
       <h2 className="text-xl font-bold">Universen entdecken</h2>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {sagas.map((s, i) => {
-          const done = s.parts.filter((id) => seen.has(mediaKey("movie", id))).length;
+          const done = s.parts.filter(({ mediaType, tmdbId }) =>
+            seen.has(mediaKey(mediaType, tmdbId)),
+          ).length;
+          const mixed = s.parts.some((p) => p.mediaType === "tv");
           return (
             <Link
               key={s.id}
@@ -92,12 +113,12 @@ function DirectoryPage() {
               href={"/collection/" + s.id}
             >
               <div className="flex items-center justify-between text-primary text-xs font-bold">
-                FILMREIHE / 0{i + 1}
+                {mixed ? "FILME & SERIEN" : "FILMREIHE"} / 0{i + 1}
                 <ArrowUpRight size={18} />
               </div>
               <h2 className="flex-1">{s.name}</h2>
               <p className="hint">
-                {done} von {s.parts.length} Filmen gesehen
+                {done} von {s.parts.length} {mixed ? "Titeln" : "Filmen"} gesehen
               </p>
               <progress className="w-full h-1.5 accent-primary" max={s.parts.length} value={done} />
             </Link>
@@ -115,7 +136,7 @@ function Profile({ kind, id }: { kind: string; id: string }) {
   const { user } = useAuth();
   const { ratings, seen } = useViewing();
   const person = kind === "person";
-  const curated = sagas.some((s) => s.id === id);
+  const curated = sagas.find((s) => s.id === id);
   const [sort, setSort] = useState(person ? "match" : curated ? "story" : "release");
   const [show, setShow] = useState("all");
   const q = useQuery({
@@ -205,7 +226,7 @@ function Profile({ kind, id }: { kind: string; id: string }) {
           {profile.description && <p className="hint line-clamp-4">{profile.description}</p>}
           {profile.partial && (
             <p className="hint">
-              Einige Filmdaten fehlen. Die Übersicht zeigt nur verfügbare Titel.
+              Einige Titeldaten fehlen. Die Übersicht zeigt nur verfügbare Titel.
             </p>
           )}
         </div>
@@ -234,7 +255,11 @@ function Profile({ kind, id }: { kind: string; id: string }) {
           value={sort}
           onChange={(e) => setSort(e.target.value)}
         >
-          {curated && <option value="story">Handlungsreihenfolge</option>}
+          {curated && (
+            <option value="story">
+              {curated.id === "dcu" ? "Empfohlene Reihenfolge" : "Handlungsreihenfolge"}
+            </option>
+          )}
           <option value="release">Erscheinungsdatum</option>
           <option value="match">Mein Match</option>
         </select>

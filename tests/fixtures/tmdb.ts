@@ -43,6 +43,16 @@ function series(id: number, name: string) {
   return { ...base, media_type: "tv" as const, name, first_air_date: "2020-01-15" };
 }
 
+// Kept out of the general discovery pool to keep pagination deterministic.
+const dcTitles = [
+  movie(1061474, "Superman"),
+  movie(1081003, "Supergirl"),
+  movie(1400940, "Clayface"),
+  movie(1523140, "Man of Tomorrow"),
+  series(95350, "Lanterns"),
+  series(219543, "Creature Commandos"),
+  series(110492, "Peacemaker"),
+];
 const fixtureSeries = [series(1396, "Breaking Bad"), series(288673, "The Gentlemen")];
 
 function episodes(id: number, season: number) {
@@ -149,7 +159,7 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
   const detail = path.match(/^\/(movie|tv)\/(\d+)$/);
   if (detail) {
     const id = Number(detail[2]);
-    const item = [...fixtureMovies, ...fixtureSeries].find(
+    const item = [...fixtureMovies, ...fixtureSeries, ...dcTitles].find(
       (item) => item.id === id && item.media_type === detail[1],
     );
     if (
@@ -172,7 +182,12 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
       belongs_to_collection: [438631, 693134].includes(id)
         ? { id: 21, name: "Dune Filmreihe" }
         : null,
-      production_companies: [155, 900010].includes(id) ? [{ id: 12, name: "DC Comics" }] : [],
+      production_companies:
+        id === 1061474
+          ? [{ id: 23, name: "DC Studios" }]
+          : [155, 900010].includes(id)
+            ? [{ id: 12, name: "DC Comics" }]
+            : [],
       tagline: "Ein neuer Blick auf vertraute Geschichten.",
       runtime: 120,
       status: detail[1] === "tv" ? "Ended" : "Released",

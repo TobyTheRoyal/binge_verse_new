@@ -32,19 +32,18 @@ export async function directory(query: string) {
 export async function showcase(kind: string, id: string) {
   const saga = sagas.find((s) => s.id === id);
   if (kind === "collection" && saga) {
-    const facts = await loadFacts(
-      saga.parts.map((tmdbId) => ({ mediaType: "movie" as const, tmdbId })),
-    );
-    const items = saga.parts.flatMap((tmdbId) => {
-      const raw = facts.get(mediaKey("movie", tmdbId));
+    const facts = await loadFacts(saga.parts);
+    const items = saga.parts.flatMap(({ mediaType, tmdbId }) => {
+      const raw = facts.get(mediaKey(mediaType, tmdbId));
       return raw
-        ? [{ ...raw, genre_ids: raw.genres?.map((g) => g.id), media_type: "movie" as const }]
+        ? [{ ...raw, genre_ids: raw.genres?.map((g) => g.id), media_type: mediaType }]
         : [];
     });
     return {
       name: saga.name,
       image: items[0]?.poster_path ?? null,
-      description: "Kuratierte Filmauswahl in empfohlener Handlungsreihenfolge.",
+      description:
+        saga.description ?? "Kuratierte Filmauswahl in empfohlener Handlungsreihenfolge.",
       items,
       partial: items.length < saga.parts.length,
     };

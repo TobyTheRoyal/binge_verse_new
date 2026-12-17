@@ -21,7 +21,7 @@ import { releaseYear } from "@/lib/release-year";
 import { TMDB_IMG, posterUrl } from "@/lib/media-assets";
 import { MatchScore } from "@/components/MatchScore";
 import { TitleTools } from "@/components/TitleTools";
-import { sagas } from "../../shared/discovery";
+import { sagasFor } from "../../shared/discovery";
 import { MatchExplanation } from "@/components/MatchExplanation";
 import { useAuth } from "@/lib/auth-context";
 import { getDetails, getSeasonDetails, type EpisodeInfo } from "@/lib/tmdb.functions";
@@ -309,14 +309,11 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
                     {d.collection.name}
                   </Link>
                 )}
-                {media === "movie" &&
-                  sagas
-                    .filter((s) => (s.parts as readonly number[]).includes(id))
-                    .map((s) => (
-                      <Link key={s.id} className="choice" href={"/collection/" + s.id}>
-                        {s.name}
-                      </Link>
-                    ))}
+                {sagasFor(media, id).map((s) => (
+                  <Link key={s.id} className="choice" href={"/collection/" + s.id}>
+                    {s.name}
+                  </Link>
+                ))}
               </div>
               {user && (
                 <TitleTools

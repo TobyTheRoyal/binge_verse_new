@@ -113,3 +113,53 @@ test("seen filter hides watched movies and watchlist can be ranked", async ({ de
   const scores = (await page.getByText(/\d+% Match/).allTextContents()).map((s) => parseInt(s));
   expect(scores).toEqual([...scores].sort((a, b) => b - a));
 });
+
+test("DC Universe connects movies and shows in the tracker, TasteDNA and match explanations", async ({
+  demoPage: page,
+}) => {
+  await graphql(
+    page.request,
+    'mutation {rateMovie(input:{mediaType:movie,tmdbId:1061474,title:"Superman",rating:9}){rating}}',
+  );
+  await graphql(
+    page.request,
+    'mutation {rateMovie(input:{mediaType:tv,tmdbId:110492,seasonNumber:2,title:"Peacemaker",rating:8}){rating}}',
+  );
+  await page.goto("/title/tv/95350");
+  await page.getByText("Warum dieser Match?").click();
+  const factor = page.locator("details li").filter({ hasText: "DC Universe (DCU)" });
+  await expect(factor).toContainText("Superman");
+  await expect(factor).toContainText("Peacemaker");
+  await expect(factor).not.toContainText("The Dark Knight");
+  await page.getByRole("link", { name: "DC Universe (DCU)", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "2 von 7 gesehen" })).toBeVisible();
+  for (const [name, path] of [
+    ["Creature Commandos", "tv/219543"],
+    ["Peacemaker", "tv/110492"],
+    ["Lanterns", "tv/95350"],
+    ["Superman", "movie/1061474"],
+    ["Supergirl", "movie/1081003"],
+    ["Clayface", "movie/1400940"],
+    ["Man of Tomorrow", "movie/1523140"],
+  ]) {
+    await expect(page.locator('a[href="/title/' + path + '"] h3')).toHaveText(name);
+  }
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("button", { name: /Ungesehen/ }).click();
+  await expect(page.getByRole("heading", { name: "Peacemaker" })).toHaveCount(0);
+  await page.getByRole("heading", { name: "Supergirl", exact: true }).click();
+  await expect(page.getByRole("link", { name: "DC Universe (DCU)", exact: true })).toHaveAttribute(
+    "href",
+    "/collection/dcu",
+  );
+  await page.goto("/taste-dna");
+  await expect(page.locator('a[href="/collection/dcu"]')).toBeVisible();
+  const data = await graphql<{
+    yearReview: { universes: { id: string; count: number; average: number }[] };
+  }>(page.request, "{yearReview{universes{id count average}}}");
+  expect(data.yearReview.universes).toContainEqual({ id: "dcu", count: 2, average: 8.5 });
+  expect(data.yearReview.universes.find((u) => u.id === "brand-DC")?.count).toBe(1);
+  await page.goto("/explore");
+  await expect(page.locator('a[href="/collection/dcu"]')).toContainText("2 von 7 Titeln gesehen");
+  await expect(page.locator('a[href="/collection/dc"]')).toContainText("DC Extended Universe");
+});

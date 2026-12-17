@@ -68,7 +68,7 @@ import { getLibrary, editLibrary, importRatings } from "./services/library.js";
 import { buildReview, watchedEpisodes } from "./services/review.js";
 import { directory, showcase, tonightCandidates } from "./services/explore.js";
 import { loadFacts, boundedMap } from "./services/facts.js";
-import { mediaKey, sagas } from "../shared/discovery.js";
+import { mediaKey } from "../shared/discovery.js";
 import { createSchema } from "graphql-yoga";
 import mongoose from "mongoose";
 import {
@@ -305,14 +305,7 @@ function tasteDetails(raw: TmdbDetails, mediaType: MediaType) {
       : (raw.created_by ?? []).map((member) => ({ id: String(member.id), name: member.name }));
 
   return {
-    franchises: [
-      ...new Set([
-        ...franchisesFor(raw),
-        ...sagas
-          .filter((s) => mediaType === "movie" && (s.parts as readonly number[]).includes(raw.id))
-          .map((s) => (s.id === "marvel" ? "Marvel" : s.id === "dc" ? "DC" : s.name)),
-      ]),
-    ],
+    franchises: franchisesFor(raw, mediaType),
     collection: raw.belongs_to_collection ?? null,
     genres: (raw.genres ?? []).map((genre) => ({
       id: Number(genre.id),
@@ -395,7 +388,7 @@ async function loadTasteSource(userId: string) {
   const sourceHash = createHash("sha256")
     .update(
       JSON.stringify({
-        preferenceVersion: 5,
+        preferenceVersion: 6,
         ratings: ratings.map((rating) => [
           rating.tmdbId,
           rating.mediaType,

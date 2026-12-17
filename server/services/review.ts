@@ -1,5 +1,6 @@
 import type { Activity, YearReview, RatingEntry } from "../../shared/api.generated.js";
-import { mediaKey, sagas } from "../../shared/discovery.js";
+import type { MediaType } from "../../shared/catalog.js";
+import { mediaKey, sagasFor } from "../../shared/discovery.js";
 import { EpisodeProgress, WatchProgress } from "../db/models.js";
 import { boundedMap, loadFacts } from "./facts.js";
 import type { TmdbSeason } from "./tmdb-types.js";
@@ -32,13 +33,12 @@ function sorted(map: Counter) {
     }))
     .sort((a, b) => b.count - a.count || b.average - a.average);
 }
-export function universes(id: number, media: string, raw: Parameters<typeof franchisesFor>[0]) {
+export function universes(id: number, media: MediaType, raw: Parameters<typeof franchisesFor>[0]) {
   const names = new Map<string, string>();
-  for (const saga of sagas)
-    if (media === "movie" && (saga.parts as readonly number[]).includes(id))
-      names.set(saga.id, saga.name);
+  const memberships = sagasFor(media, id);
+  for (const saga of memberships) names.set(saga.id, saga.name);
   for (const name of franchisesFor(raw))
-    if (!names.has(name.toLowerCase())) names.set("brand-" + name, name);
+    if (!memberships.some((s) => s.brand === name)) names.set("brand-" + name, name);
   if (raw.belongs_to_collection && !names.size)
     names.set(String(raw.belongs_to_collection.id), raw.belongs_to_collection.name);
   return names;

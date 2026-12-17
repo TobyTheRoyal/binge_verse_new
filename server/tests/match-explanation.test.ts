@@ -23,6 +23,22 @@ test("Marvel and DC need explicit metadata, including TV keywords", () => {
   );
 });
 
+test("curated DC Studios movies and shows are matched by media type and ID, without guessing from a studio name", () => {
+  for (const id of [1061474, 1081003, 1400940, 1523140]) {
+    assert.deepEqual(franchisesFor({ id }, "movie"), ["DC Universe (DCU)", "DC"]);
+    assert.deepEqual(franchisesFor({ id }, "tv"), []);
+  }
+  for (const id of [95350, 110492, 219543]) {
+    assert.deepEqual(franchisesFor({ id }, "tv"), ["DC Universe (DCU)", "DC"]);
+    assert.deepEqual(franchisesFor({ id }, "movie"), []);
+  }
+  assert.deepEqual(franchisesFor({ id: 49521 }, "movie"), ["DC"]);
+  assert.deepEqual(
+    franchisesFor({ id: 100, production_companies: [{ id: 1, name: "DC Studios" }] }, "movie"),
+    ["DC"],
+  );
+});
+
 test("comparisons exclude the title itself, distinguish media and count each real rating once", () => {
   const feature = {
     franchises: ["Marvel"],
