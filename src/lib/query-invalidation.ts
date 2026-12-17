@@ -2,6 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 
 const VIEWING_QUERY_ROOTS = [
   "ratings",
+  "yearReview",
+  "showcase",
+  "tonight",
+  "watchlistMatches",
   "watchlist",
   "watch-progress",
   "watch-progress-list",

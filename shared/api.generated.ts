@@ -230,6 +230,9 @@ export type SeasonDetails = {
 
 export type MovieDetails = {
   __typename?: "MovieDetails";
+  seriesStatus: Maybe<Scalars["String"]["output"]>;
+  directors: Array<DirectoryItem>;
+  collection: Maybe<DirectoryItem>;
   id: Scalars["Int"]["output"];
   mediaType: MediaType;
   title: Scalars["String"]["output"];
@@ -537,8 +540,133 @@ export type SeasonProgressInput = {
   episodes: Array<SeasonEpisodeInput>;
 };
 
+export type Library = {
+  __typename?: "Library";
+  providers: Array<Scalars["String"]["output"]>;
+  accent: Scalars["String"]["output"];
+  lists: Array<Scalars["String"]["output"]>;
+  entries: Array<LibraryEntry>;
+};
+
+export type LibraryEntry = {
+  __typename?: "LibraryEntry";
+  tmdbId: Scalars["Int"]["output"];
+  mediaType: MediaType;
+  title: Scalars["String"]["output"];
+  posterPath: Maybe<Scalars["String"]["output"]>;
+  lists: Array<Scalars["String"]["output"]>;
+  note: Scalars["String"]["output"];
+  review: Scalars["String"]["output"];
+  hidden: Scalars["Boolean"]["output"];
+};
+
+export type LibraryEdit = {
+  accent?: InputMaybe<Scalars["String"]["input"]>;
+  providers?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  addList?: InputMaybe<Scalars["String"]["input"]>;
+  deleteList?: InputMaybe<Scalars["String"]["input"]>;
+  item?: InputMaybe<SavedItemInput>;
+  lists?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  note?: InputMaybe<Scalars["String"]["input"]>;
+  review?: InputMaybe<Scalars["String"]["input"]>;
+  hidden?: InputMaybe<Scalars["Boolean"]["input"]>;
+};
+
+export type ImportRow = {
+  imdbId?: InputMaybe<Scalars["String"]["input"]>;
+  title: Scalars["String"]["input"];
+  year?: InputMaybe<Scalars["Int"]["input"]>;
+  rating: Scalars["Float"]["input"];
+  date?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type ImportResult = {
+  __typename?: "ImportResult";
+  title: Scalars["String"]["output"];
+  matched: Maybe<Scalars["String"]["output"]>;
+  status: Scalars["String"]["output"];
+};
+
+export type DirectoryItem = {
+  __typename?: "DirectoryItem";
+  id: Scalars["Int"]["output"];
+  name: Scalars["String"]["output"];
+  image: Maybe<Scalars["String"]["output"]>;
+};
+
+export type Directory = {
+  __typename?: "Directory";
+  people: Array<DirectoryItem>;
+  collections: Array<DirectoryItem>;
+};
+
+export type Showcase = {
+  __typename?: "Showcase";
+  name: Scalars["String"]["output"];
+  description: Scalars["String"]["output"];
+  image: Maybe<Scalars["String"]["output"]>;
+  items: Array<MediaItem>;
+  partial: Scalars["Boolean"]["output"];
+};
+
+export type TonightFilter = {
+  media?: InputMaybe<MediaType>;
+  mood: Scalars["String"]["input"];
+  minutes: Scalars["Int"]["input"];
+  providers: Array<Scalars["String"]["input"]>;
+  minimum: Scalars["Int"]["input"];
+  audience: Scalars["String"]["input"];
+  hideSeen: Scalars["Boolean"]["input"];
+};
+
+export type Activity = {
+  __typename?: "Activity";
+  date: Scalars["String"]["output"];
+  movies: Scalars["Int"]["output"];
+  episodes: Scalars["Int"]["output"];
+  ratings: Scalars["Int"]["output"];
+  minutes: Scalars["Int"]["output"];
+};
+
+export type Favorite = {
+  __typename?: "Favorite";
+  id: Scalars["String"]["output"];
+  name: Scalars["String"]["output"];
+  count: Scalars["Int"]["output"];
+  average: Scalars["Float"]["output"];
+};
+
+export type Period = {
+  __typename?: "Period";
+  year: Scalars["Int"]["output"];
+  count: Scalars["Int"]["output"];
+  average: Scalars["Float"]["output"];
+  genres: Array<Scalars["String"]["output"]>;
+};
+
+export type YearReview = {
+  __typename?: "YearReview";
+  years: Array<Scalars["Int"]["output"]>;
+  days: Array<Activity>;
+  minutes: Scalars["Int"]["output"];
+  missingRuntimes: Scalars["Int"]["output"];
+  topMovies: Array<RatingEntry>;
+  topSeries: Array<RatingEntry>;
+  seasons: Array<RatingEntry>;
+  distribution: Array<RatingBucket>;
+  actors: Array<Favorite>;
+  universes: Array<Favorite>;
+  periods: Array<Period>;
+};
+
 export type Query = {
   __typename?: "Query";
+  library: Library;
+  directory: Directory;
+  showcase: Showcase;
+  tonight: Array<MediaItem>;
+  yearReview: YearReview;
+  watchlistMatches: Array<MediaItem>;
   me: Maybe<UserProfile>;
   home: HomeData;
   discover: Array<MediaItem>;
@@ -565,6 +693,23 @@ export type Query = {
   watchlistReleaseEvents: Array<ReleaseEvent>;
   adminReleaseEvents: ReleaseEventConnection;
   adminReleaseStats: AdminReleaseStats;
+};
+
+export type QueryDirectoryArgs = {
+  query: Scalars["String"]["input"];
+};
+
+export type QueryShowcaseArgs = {
+  kind: Scalars["String"]["input"];
+  id: Scalars["String"]["input"];
+};
+
+export type QueryTonightArgs = {
+  filter: TonightFilter;
+};
+
+export type QueryYearReviewArgs = {
+  year?: InputMaybe<Scalars["Int"]["input"]>;
 };
 
 export type QueryDiscoverArgs = {
@@ -694,6 +839,8 @@ export type QueryAdminReleaseEventsArgs = {
 
 export type Mutation = {
   __typename?: "Mutation";
+  editLibrary: Library;
+  importRatings: Array<ImportResult>;
   register: AuthPayload;
   login: AuthPayload;
   logout: Scalars["Boolean"]["output"];
@@ -712,6 +859,15 @@ export type Mutation = {
   bulkUpdateReleaseEvents: Array<ReleaseEvent>;
   bulkDeleteReleaseEvents: Scalars["Boolean"]["output"];
   recomputeTasteProfile: TasteDnaProfile;
+};
+
+export type MutationEditLibraryArgs = {
+  input: LibraryEdit;
+};
+
+export type MutationImportRatingsArgs = {
+  rows: Array<ImportRow>;
+  preview: Scalars["Boolean"]["input"];
 };
 
 export type MutationRegisterArgs = {
@@ -941,6 +1097,19 @@ export type ResolversTypes = {
   EpisodeProgressInput: EpisodeProgressInput;
   SeasonEpisodeInput: SeasonEpisodeInput;
   SeasonProgressInput: SeasonProgressInput;
+  Library: ResolverTypeWrapper<Library>;
+  LibraryEntry: ResolverTypeWrapper<LibraryEntry>;
+  LibraryEdit: LibraryEdit;
+  ImportRow: ImportRow;
+  ImportResult: ResolverTypeWrapper<ImportResult>;
+  DirectoryItem: ResolverTypeWrapper<DirectoryItem>;
+  Directory: ResolverTypeWrapper<Directory>;
+  Showcase: ResolverTypeWrapper<Showcase>;
+  TonightFilter: TonightFilter;
+  Activity: ResolverTypeWrapper<Activity>;
+  Favorite: ResolverTypeWrapper<Favorite>;
+  Period: ResolverTypeWrapper<Period>;
+  YearReview: ResolverTypeWrapper<YearReview>;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   Mutation: ResolverTypeWrapper<Record<PropertyKey, never>>;
 };
@@ -992,6 +1161,19 @@ export type ResolversParentTypes = {
   EpisodeProgressInput: EpisodeProgressInput;
   SeasonEpisodeInput: SeasonEpisodeInput;
   SeasonProgressInput: SeasonProgressInput;
+  Library: Library;
+  LibraryEntry: LibraryEntry;
+  LibraryEdit: LibraryEdit;
+  ImportRow: ImportRow;
+  ImportResult: ImportResult;
+  DirectoryItem: DirectoryItem;
+  Directory: Directory;
+  Showcase: Showcase;
+  TonightFilter: TonightFilter;
+  Activity: Activity;
+  Favorite: Favorite;
+  Period: Period;
+  YearReview: YearReview;
   Query: Record<PropertyKey, never>;
   Mutation: Record<PropertyKey, never>;
 };
@@ -1219,6 +1401,9 @@ export type MovieDetailsResolvers<
   ContextType = AuthContext,
   ParentType extends ResolversParentTypes["MovieDetails"] = ResolversParentTypes["MovieDetails"],
 > = {
+  seriesStatus?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
+  directors?: Resolver<Array<ResolversTypes["DirectoryItem"]>, ParentType, ContextType>;
+  collection?: Resolver<Maybe<ResolversTypes["DirectoryItem"]>, ParentType, ContextType>;
   id?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
   mediaType?: Resolver<ResolversTypes["MediaType"], ParentType, ContextType>;
   title?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
@@ -1397,10 +1582,145 @@ export type AdminReleaseStatsResolvers<
   recentlyEdited?: Resolver<Array<ResolversTypes["ReleaseEvent"]>, ParentType, ContextType>;
 };
 
+export type LibraryResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["Library"] = ResolversParentTypes["Library"],
+> = {
+  providers?: Resolver<Array<ResolversTypes["String"]>, ParentType, ContextType>;
+  accent?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  lists?: Resolver<Array<ResolversTypes["String"]>, ParentType, ContextType>;
+  entries?: Resolver<Array<ResolversTypes["LibraryEntry"]>, ParentType, ContextType>;
+};
+
+export type LibraryEntryResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["LibraryEntry"] = ResolversParentTypes["LibraryEntry"],
+> = {
+  tmdbId?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  mediaType?: Resolver<ResolversTypes["MediaType"], ParentType, ContextType>;
+  title?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  posterPath?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
+  lists?: Resolver<Array<ResolversTypes["String"]>, ParentType, ContextType>;
+  note?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  review?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  hidden?: Resolver<ResolversTypes["Boolean"], ParentType, ContextType>;
+};
+
+export type ImportResultResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["ImportResult"] = ResolversParentTypes["ImportResult"],
+> = {
+  title?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  matched?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
+  status?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+};
+
+export type DirectoryItemResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["DirectoryItem"] = ResolversParentTypes["DirectoryItem"],
+> = {
+  id?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  image?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
+};
+
+export type DirectoryResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["Directory"] = ResolversParentTypes["Directory"],
+> = {
+  people?: Resolver<Array<ResolversTypes["DirectoryItem"]>, ParentType, ContextType>;
+  collections?: Resolver<Array<ResolversTypes["DirectoryItem"]>, ParentType, ContextType>;
+};
+
+export type ShowcaseResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["Showcase"] = ResolversParentTypes["Showcase"],
+> = {
+  name?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  description?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  image?: Resolver<Maybe<ResolversTypes["String"]>, ParentType, ContextType>;
+  items?: Resolver<Array<ResolversTypes["MediaItem"]>, ParentType, ContextType>;
+  partial?: Resolver<ResolversTypes["Boolean"], ParentType, ContextType>;
+};
+
+export type ActivityResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["Activity"] = ResolversParentTypes["Activity"],
+> = {
+  date?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  movies?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  episodes?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  ratings?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  minutes?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+};
+
+export type FavoriteResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["Favorite"] = ResolversParentTypes["Favorite"],
+> = {
+  id?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes["String"], ParentType, ContextType>;
+  count?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  average?: Resolver<ResolversTypes["Float"], ParentType, ContextType>;
+};
+
+export type PeriodResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["Period"] = ResolversParentTypes["Period"],
+> = {
+  year?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  count?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  average?: Resolver<ResolversTypes["Float"], ParentType, ContextType>;
+  genres?: Resolver<Array<ResolversTypes["String"]>, ParentType, ContextType>;
+};
+
+export type YearReviewResolvers<
+  ContextType = AuthContext,
+  ParentType extends ResolversParentTypes["YearReview"] = ResolversParentTypes["YearReview"],
+> = {
+  years?: Resolver<Array<ResolversTypes["Int"]>, ParentType, ContextType>;
+  days?: Resolver<Array<ResolversTypes["Activity"]>, ParentType, ContextType>;
+  minutes?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  missingRuntimes?: Resolver<ResolversTypes["Int"], ParentType, ContextType>;
+  topMovies?: Resolver<Array<ResolversTypes["RatingEntry"]>, ParentType, ContextType>;
+  topSeries?: Resolver<Array<ResolversTypes["RatingEntry"]>, ParentType, ContextType>;
+  seasons?: Resolver<Array<ResolversTypes["RatingEntry"]>, ParentType, ContextType>;
+  distribution?: Resolver<Array<ResolversTypes["RatingBucket"]>, ParentType, ContextType>;
+  actors?: Resolver<Array<ResolversTypes["Favorite"]>, ParentType, ContextType>;
+  universes?: Resolver<Array<ResolversTypes["Favorite"]>, ParentType, ContextType>;
+  periods?: Resolver<Array<ResolversTypes["Period"]>, ParentType, ContextType>;
+};
+
 export type QueryResolvers<
   ContextType = AuthContext,
   ParentType extends ResolversParentTypes["Query"] = ResolversParentTypes["Query"],
 > = {
+  library?: Resolver<ResolversTypes["Library"], ParentType, ContextType>;
+  directory?: Resolver<
+    ResolversTypes["Directory"],
+    ParentType,
+    ContextType,
+    RequireFields<QueryDirectoryArgs, "query">
+  >;
+  showcase?: Resolver<
+    ResolversTypes["Showcase"],
+    ParentType,
+    ContextType,
+    RequireFields<QueryShowcaseArgs, "kind" | "id">
+  >;
+  tonight?: Resolver<
+    Array<ResolversTypes["MediaItem"]>,
+    ParentType,
+    ContextType,
+    RequireFields<QueryTonightArgs, "filter">
+  >;
+  yearReview?: Resolver<
+    ResolversTypes["YearReview"],
+    ParentType,
+    ContextType,
+    Partial<QueryYearReviewArgs>
+  >;
+  watchlistMatches?: Resolver<Array<ResolversTypes["MediaItem"]>, ParentType, ContextType>;
   me?: Resolver<Maybe<ResolversTypes["UserProfile"]>, ParentType, ContextType>;
   home?: Resolver<ResolversTypes["HomeData"], ParentType, ContextType>;
   discover?: Resolver<
@@ -1548,6 +1868,18 @@ export type MutationResolvers<
   ContextType = AuthContext,
   ParentType extends ResolversParentTypes["Mutation"] = ResolversParentTypes["Mutation"],
 > = {
+  editLibrary?: Resolver<
+    ResolversTypes["Library"],
+    ParentType,
+    ContextType,
+    RequireFields<MutationEditLibraryArgs, "input">
+  >;
+  importRatings?: Resolver<
+    Array<ResolversTypes["ImportResult"]>,
+    ParentType,
+    ContextType,
+    RequireFields<MutationImportRatingsArgs, "rows" | "preview">
+  >;
   register?: Resolver<
     ResolversTypes["AuthPayload"],
     ParentType,
@@ -1682,6 +2014,16 @@ export type Resolvers<ContextType = AuthContext> = {
   ReleaseEvent?: ReleaseEventResolvers<ContextType>;
   ReleaseEventConnection?: ReleaseEventConnectionResolvers<ContextType>;
   AdminReleaseStats?: AdminReleaseStatsResolvers<ContextType>;
+  Library?: LibraryResolvers<ContextType>;
+  LibraryEntry?: LibraryEntryResolvers<ContextType>;
+  ImportResult?: ImportResultResolvers<ContextType>;
+  DirectoryItem?: DirectoryItemResolvers<ContextType>;
+  Directory?: DirectoryResolvers<ContextType>;
+  Showcase?: ShowcaseResolvers<ContextType>;
+  Activity?: ActivityResolvers<ContextType>;
+  Favorite?: FavoriteResolvers<ContextType>;
+  Period?: PeriodResolvers<ContextType>;
+  YearReview?: YearReviewResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
   Mutation?: MutationResolvers<ContextType>;
 };

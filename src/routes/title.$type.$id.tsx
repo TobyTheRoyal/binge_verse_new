@@ -20,6 +20,8 @@ import { formatRating } from "@/lib/format-rating";
 import { releaseYear } from "@/lib/release-year";
 import { TMDB_IMG, posterUrl } from "@/lib/media-assets";
 import { MatchScore } from "@/components/MatchScore";
+import { TitleTools } from "@/components/TitleTools";
+import { sagas } from "../../shared/discovery";
 import { MatchExplanation } from "@/components/MatchExplanation";
 import { useAuth } from "@/lib/auth-context";
 import { getDetails, getSeasonDetails, type EpisodeInfo } from "@/lib/tmdb.functions";
@@ -286,6 +288,42 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
                 )}
               </div>
 
+              <div className="flex flex-wrap gap-2 text-sm items-center">
+                {d.seriesStatus && <span className="choice">{d.seriesStatus}</span>}
+                {d.directors.length > 0 && (
+                  <span className="text-muted-foreground">
+                    {media === "movie" ? "Regie" : "Serienschöpfung"}
+                  </span>
+                )}
+                {d.directors.map((p) => (
+                  <Link
+                    className="text-primary hover:underline"
+                    href={"/person/" + p.id}
+                    key={p.id}
+                  >
+                    {p.name}
+                  </Link>
+                ))}
+                {d.collection && (
+                  <Link className="choice" href={"/collection/" + d.collection.id}>
+                    {d.collection.name}
+                  </Link>
+                )}
+                {media === "movie" &&
+                  sagas
+                    .filter((s) => (s.parts as readonly number[]).includes(id))
+                    .map((s) => (
+                      <Link key={s.id} className="choice" href={"/collection/" + s.id}>
+                        {s.name}
+                      </Link>
+                    ))}
+              </div>
+              {user && (
+                <TitleTools
+                  key={user.id + media + id}
+                  item={{ tmdbId: id, mediaType: media, title: d.title, posterPath: d.poster_path }}
+                />
+              )}
               {d.match_score && <MatchExplanation key={`${media}-${id}`} score={d.match_score} />}
 
               <div className="flex flex-wrap gap-2">
@@ -758,7 +796,11 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
               <h2 className="text-2xl font-extrabold tracking-tight">Cast</h2>
               <div className="flex gap-4 overflow-x-auto scroll-row pb-4 -mx-4 px-4 sm:-mx-6 sm:px-6">
                 {d.cast.map((c) => (
-                  <div key={c.id} className="shrink-0 w-[120px] text-center">
+                  <Link
+                    href={"/person/" + c.id}
+                    key={c.id}
+                    className="shrink-0 w-[120px] text-center hover:text-primary"
+                  >
                     <div className="aspect-[2/3] rounded-xl overflow-hidden bg-surface border border-border mb-2">
                       {c.profile_path ? (
                         <img
@@ -774,7 +816,7 @@ export function DetailPage({ media, id }: { media: "movie" | "tv"; id: number })
                     </div>
                     <p className="text-xs font-semibold line-clamp-1">{c.name}</p>
                     <p className="text-[11px] text-muted-foreground line-clamp-2">{c.character}</p>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </section>

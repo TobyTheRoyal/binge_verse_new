@@ -121,7 +121,7 @@ export function MatchExplanation({ score }: { score: MatchScore }) {
                 {info.comparisonCount === 1
                   ? "Ein anderer Titel wurde verglichen."
                   : `${info.comparisonCount} andere Titel wurden verglichen.`}{" "}
-                Wir berücksichtigen bis zu 80 zuletzt bewertete Titel. Jede Serie zählt einmal.
+                Wir berücksichtigen alle bewerteten Titel. Jede Serie zählt einmal.
               </p>
             </>
           ) : (

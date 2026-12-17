@@ -40,7 +40,11 @@ The isolated preview is available at `http://127.0.0.1:4100/demo`. It uses an ep
 - Per-episode/per-season viewing progress, next available episode and Continue Watching.
 - Half-star movie and season ratings; the series rating is calculated from rated seasons.
 - Watchlist, viewing history and ratings with user-scoped persistence.
-- TasteDNA: an explainable heuristic combining content preferences and community/similar-user signals. It is not a trained machine-learning model.
+- TasteDNA builds a profile from all rated titles, counting a series once. Dropped, unrated shows have a small effect on genre affinity. Shared TMDB metadata is cached by language and region for seven days.
+- `/tonight` suggests up to three films or series pilots using mood, available time, audience, subscriptions and minimum personal match. Availability uses Austrian subscription offers.
+- `/explore` searches film collections and people. Six curated film selections also support story order. Person profiles show combined acting and directing credits, including upcoming titles with a known date.
+- `/stats` groups viewing and rating activity by Vienna calendar year. Only known runtimes contribute to watchtime. Wrapped cards can be exported locally as PNG files.
+- `/library` manages subscription filters, accent color, private lists, notes, reviews and recommendation exclusions. The CSV import previews IMDb ratings or Letterboxd ratings.csv before writing. It skips existing ratings and ambiguous matches. Imported movies use their rating date as the viewing date when no prior completion exists. Series imports do not create episode history.
 - Role-protected release-calendar administration, separate from the public demo.
 
 ## Development

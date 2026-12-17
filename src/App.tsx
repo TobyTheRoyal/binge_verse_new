@@ -5,6 +5,11 @@ import { BrandLogo } from "./components/BrandLogo";
 import { RouteBoundary } from "./components/RouteBoundary";
 import { useNavigation } from "./lib/navigation-context";
 import { Link } from "./lib/navigation";
+import { Accent } from "./components/Discovery";
+const LibraryPage = lazy(() => import("./routes/library"));
+const ExplorePage = lazy(() => import("./routes/explore"));
+const TonightPage = lazy(() => import("./routes/tonight"));
+const StatsPage = lazy(() => import("./routes/stats"));
 const AuthPage = lazy(() => import("./routes/auth").then((m) => ({ default: m.AuthPage })));
 const AdminPage = lazy(() => import("./routes/admin").then((m) => ({ default: m.AdminPage })));
 const BrowsePage = lazy(() => import("./routes/browse").then((m) => ({ default: m.BrowsePage })));
@@ -27,8 +32,14 @@ const WatchlistPage = lazy(() =>
 export function App() {
   const { pathname } = useNavigation();
   const detailMatch = pathname.match(/^\/title\/(movie|tv)\/(\d+)$/);
+  const showcase = pathname.match(/^\/(collection|person)\/([a-z0-9-]+)$/);
   let page = <NotFoundPage />;
   if (pathname === "/") page = <HomePage />;
+  else if (pathname === "/library") page = <LibraryPage />;
+  else if (pathname === "/tonight") page = <TonightPage />;
+  else if (pathname === "/stats") page = <StatsPage />;
+  else if (pathname === "/explore") page = <ExplorePage />;
+  else if (showcase) page = <ExplorePage key={pathname} kind={showcase[1]} id={showcase[2]} />;
   else if (pathname === "/browse") page = <BrowsePage />;
   else if (pathname === "/calendar") page = <CalendarPage />;
   else if (pathname === "/admin") page = <AdminPage />;
@@ -47,6 +58,7 @@ export function App() {
       >
         Zum Inhalt springen
       </a>
+      <Accent />
       <Navbar />
       <main id="main-content" className="flex-1">
         <RouteBoundary key={pathname}>

@@ -3,6 +3,7 @@ import { ArrowRight, Clapperboard, Star, Loader2, TrendingUp } from "lucide-reac
 import { TMDB_IMG, posterUrl } from "@/lib/media-assets";
 import { MediaRow } from "@/components/MediaRow";
 import { MatchScore } from "@/components/MatchScore";
+import { QuickLinks } from "@/components/Discovery";
 import { RecommendedRow } from "@/components/RecommendedRow";
 import { getHomeData } from "@/lib/home.functions";
 import { Link } from "@/lib/navigation";
@@ -283,6 +284,7 @@ export function HomePage() {
       )}
 
       <div className="content-stack mx-auto mt-6 max-w-7xl space-y-8 px-4 sm:px-6 sm:space-y-10">
+        <QuickLinks />
         <ContinueWatchingRow />
         <PersonalizedTasteRows />
         <MediaRow

@@ -65,6 +65,19 @@ test("foreign user IDs cannot mutate another visitor's library", async ({
       'mutation($id:String!){addWatchlist(input:{userId:$id,tmdbId:603,mediaType:movie,title:"Matrix"}){tmdbId}}';
     const response = await other.post("/graphql", { data: { query, variables: { id: first.id } } });
     expect((await response.json()).errors).toBeTruthy();
+    const privateNote = await request.post("/graphql", {
+      data: {
+        query:
+          'mutation{editLibrary(input:{item:{tmdbId:603,mediaType:movie,title:"Matrix"},note:"Privat",review:"Review",hidden:true}){entries{note review hidden}}}',
+      },
+    });
+    expect((await privateNote.json()).data.editLibrary.entries).toEqual([
+      { note: "Privat", review: "Review", hidden: true },
+    ]);
+    const separate = await other.post("/graphql", {
+      data: { query: "{library{entries{note review hidden}}}" },
+    });
+    expect((await separate.json()).data.library.entries).toEqual([]);
     const profile = await request.get("/api/me");
     const body = await profile.json();
     expect(body.user.id).toBe(first.id);
@@ -140,4 +153,45 @@ test("local API load smoke: bounded concurrent requests stay within a generous r
   });
   expect(failures).toEqual([]);
   expect(p95).toBeLessThan(5000);
+});
+
+test("all ratings, including the oldest beyond 80, contribute to TasteDNA and watchtime", async ({
+  request,
+}) => {
+  const response = await request.post("/api/register", {
+    data: { name: "Archiv", email: randomUUID() + "@binge.test", password: randomUUID() },
+  });
+  expect(response.status()).toBe(201);
+  for (let start = 0; start < 85; start += 25) {
+    const rows = Array.from({ length: Math.min(25, 85 - start) }, (_, i) => ({
+      title: "Import",
+      rating: 8,
+      imdbId: "tt0" + (910000 + i + start),
+      date: "2020-03-01",
+    }));
+    const result = await (
+      await request.post("/graphql", {
+        data: {
+          query: "mutation($rows:[ImportRow!]!){importRatings(rows:$rows,preview:false){status}}",
+          variables: { rows },
+        },
+      })
+    ).json();
+    expect(result.errors).toBeUndefined();
+    expect(result.data.importRatings).toEqual(rows.map(() => ({ status: "Importiert" })));
+  }
+  const result = await (
+    await request.post("/graphql", {
+      data: {
+        query:
+          "{tasteProfile{ratingCount actorPreferences{name observations}} yearReview(year:2020){minutes missingRuntimes}}",
+      },
+    })
+  ).json();
+  expect(result.errors).toBeUndefined();
+  expect(result.data.tasteProfile).toEqual({
+    ratingCount: 85,
+    actorPreferences: [{ name: "Test Person", observations: 85 }],
+  });
+  expect(result.data.yearReview).toEqual({ minutes: 7650, missingRuntimes: 0 });
 });

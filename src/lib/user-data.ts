@@ -246,7 +246,11 @@ export function useWatchlist() {
         { input: toInput(user!.id, item) },
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["watchlistMatches"] }),
+      ]),
   });
 
   const removeMutation = useMutation({
@@ -260,7 +264,11 @@ export function useWatchlist() {
         { userId: user!.id, tmdbId: id, mediaType: media_type },
       );
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["watchlistMatches"] }),
+      ]),
   });
 
   const items = useMemo(() => query.data ?? [], [query.data]);

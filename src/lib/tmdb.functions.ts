@@ -77,6 +77,9 @@ export interface SeasonDetails {
 }
 
 export interface MediaDetails extends MediaItem {
+  directors: MovieDetails["directors"];
+  collection: MovieDetails["collection"];
+  seriesStatus: MovieDetails["seriesStatus"];
   tagline: string;
   runtime: number | null;
   number_of_seasons: number | null;
@@ -107,7 +110,7 @@ type Provider = {
   logo_path: string | null;
 };
 
-const MEDIA_FIELDS = `
+export const MEDIA_FIELDS = `
   id
   mediaType
   title
@@ -134,7 +137,7 @@ const MEDIA_FIELDS = `
   }
 `;
 
-function fromMedia(
+export function fromMedia(
   raw: Pick<
     ApiMediaItem,
     | "id"
@@ -177,6 +180,9 @@ function fromProvider(raw: ApiProvider): Provider {
 function fromDetails(raw: MovieDetails): MediaDetails {
   return {
     ...fromMedia(raw),
+    directors: raw.directors ?? [],
+    collection: raw.collection,
+    seriesStatus: raw.seriesStatus,
     tagline: raw.tagline ?? "",
     runtime: raw.runtime,
     number_of_seasons: raw.numberOfSeasons,
@@ -577,6 +583,7 @@ export async function getDetails({
           imdbRating
           rottenTomatoesRating
           imdbId
+          directors { id name } collection { id name } seriesStatus
           cast {
             id
             name

@@ -202,7 +202,34 @@ const storyDnaSchema = new Schema(
 
 storyDnaSchema.index({ tmdbId: 1, mediaType: 1 }, { unique: true });
 
+const librarySchema = new Schema({
+  userId: { type: String, required: true, unique: true },
+  providers: [String],
+  accent: { type: String, default: "green" },
+  lists: [String],
+});
+const entrySchema = new Schema({
+  userId: { type: String, required: true, index: true },
+  tmdbId: { type: Number, required: true },
+  mediaType: { type: String, required: true, enum: MEDIA_TYPES },
+  title: { type: String, required: true },
+  posterPath: { type: String, default: null },
+  lists: [String],
+  note: { type: String, default: "" },
+  review: { type: String, default: "" },
+  hidden: { type: Boolean, default: false },
+});
+entrySchema.index({ userId: 1, mediaType: 1, tmdbId: 1 }, { unique: true });
+// Shared, language-specific public metadata only. Personal signals live in TasteProfile.
+const factsSchema = new Schema({
+  key: { type: String, required: true, unique: true },
+  facts: { type: Schema.Types.Mixed, required: true },
+  fetchedAt: { type: Date, required: true },
+});
+export const TitleFacts = modelFor("TitleFacts", factsSchema);
 for (const schema of [
+  librarySchema,
+  entrySchema,
   ratingSchema,
   watchlistSchema,
   watchProgressSchema,
@@ -212,6 +239,8 @@ for (const schema of [
   schema.add({ demoExpiresAt: { type: Date, expires: 0 } });
 }
 
+export const Library = modelFor("Library", librarySchema);
+export const LibraryEntry = modelFor("LibraryEntry", entrySchema);
 export const Rating = modelFor("Rating", ratingSchema);
 export const WatchlistItem = modelFor("WatchlistItem", watchlistSchema);
 export const WatchProgress = modelFor("WatchProgress", watchProgressSchema);

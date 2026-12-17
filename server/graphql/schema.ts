@@ -198,6 +198,9 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type MovieDetails {
+    seriesStatus: String
+    directors: [DirectoryItem!]!
+    collection: DirectoryItem
     id: Int!
     mediaType: MediaType!
     title: String!
@@ -495,7 +498,62 @@ export const typeDefs = /* GraphQL */ `
     episodes: [SeasonEpisodeInput!]!
   }
 
+  type Library {
+    providers: [String!]!
+    accent: String!
+    lists: [String!]!
+    entries: [LibraryEntry!]!
+  }
+  type LibraryEntry {
+    tmdbId: Int!
+    mediaType: MediaType!
+    title: String!
+    posterPath: String
+    lists: [String!]!
+    note: String!
+    review: String!
+    hidden: Boolean!
+  }
+  input LibraryEdit {
+    accent: String
+    providers: [String!]
+    addList: String
+    deleteList: String
+    item: SavedItemInput
+    lists: [String!]
+    note: String
+    review: String
+    hidden: Boolean
+  }
+  input ImportRow { imdbId: String title: String! year: Int rating: Float! date: String }
+  type ImportResult { title: String! matched: String status: String! }
+  type DirectoryItem { id: Int! name: String! image: String }
+  type Directory { people: [DirectoryItem!]! collections: [DirectoryItem!]! }
+  type Showcase { name: String! description: String! image: String items: [MediaItem!]! partial: Boolean! }
+  input TonightFilter { media: MediaType mood: String! minutes: Int! providers: [String!]! minimum: Int! audience: String! hideSeen: Boolean! }
+  type Activity { date: String! movies: Int! episodes: Int! ratings: Int! minutes: Int! }
+  type Favorite { id: String! name: String! count: Int! average: Float! }
+  type Period { year: Int! count: Int! average: Float! genres: [String!]! }
+  type YearReview {
+    years: [Int!]!
+    days: [Activity!]!
+    minutes: Int!
+    missingRuntimes: Int!
+    topMovies: [RatingEntry!]!
+    topSeries: [RatingEntry!]!
+    seasons: [RatingEntry!]!
+    distribution: [RatingBucket!]!
+    actors: [Favorite!]!
+    universes: [Favorite!]!
+    periods: [Period!]!
+  }
   type Query {
+    library: Library!
+    directory(query: String!): Directory!
+    showcase(kind: String!, id: String!): Showcase!
+    tonight(filter: TonightFilter!): [MediaItem!]!
+    yearReview(year: Int): YearReview!
+    watchlistMatches: [MediaItem!]!
     me: UserProfile
     home: HomeData!
     discover(
@@ -545,6 +603,8 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Mutation {
+    editLibrary(input: LibraryEdit!): Library!
+    importRatings(rows: [ImportRow!]!, preview: Boolean!): [ImportResult!]!
     register(input: RegisterInput!): AuthPayload!
     login(input: LoginInput!): AuthPayload!
     logout: Boolean!

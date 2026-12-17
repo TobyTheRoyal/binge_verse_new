@@ -16,6 +16,12 @@ test("demo entry has no automated WCAG A/AA violations", async ({ page }, testIn
 });
 
 for (const [path, heading] of [
+  ["/library", "Meine Bibliothek"],
+  ["/tonight", "Was schaue ich heute?"],
+  ["/explore", "Filmreihen & Personen"],
+  ["/stats", "BingeStats"],
+  ["/person/1", "Alex Example"],
+  ["/collection/star-wars", "Star Wars"],
   ["/history", "Bewertungs-Historie"],
   ["/watchlist", "Deine Watchlist"],
   ["/browse", "Filme durchstöbern"],

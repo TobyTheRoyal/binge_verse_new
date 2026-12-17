@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
+import { useViewing } from "@/lib/extras";
+import { mediaKey } from "../../shared/discovery";
 import { useRatings } from "@/lib/user-data";
 import { useAuth } from "@/lib/auth-context";
 import { getRecommendationsFor, type MediaItem } from "@/lib/tmdb.functions";
 import { MediaRow } from "./MediaRow";
 
 export function RecommendedRow() {
+  const { seen, hidden } = useViewing();
   const { user } = useAuth();
   const { titleItems: items } = useRatings();
   const [recs, setRecs] = useState<MediaItem[]>([]);
@@ -35,12 +38,15 @@ export function RecommendedRow() {
     };
   }, [user, seed]);
 
-  if (!user || !seed || recs.length === 0) return null;
+  const visible = recs.filter(
+    (m) => !seen.has(mediaKey(m.media_type, m.id)) && !hidden.has(mediaKey(m.media_type, m.id)),
+  );
+  if (!user || !seed || seed.rating < 7 || visible.length === 0) return null;
   return (
     <MediaRow
       title="Empfohlen für dich"
       subtitle={`Weil du "${seed.title}" mochtest`}
-      items={recs}
+      items={visible}
     />
   );
 }

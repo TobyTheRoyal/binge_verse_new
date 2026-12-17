@@ -63,6 +63,12 @@ import type {
   ReleaseEventRecord,
 } from "./db/models.js";
 
+import { LibraryEntry } from "./db/models.js";
+import { getLibrary, editLibrary, importRatings } from "./services/library.js";
+import { buildReview, watchedEpisodes } from "./services/review.js";
+import { directory, showcase, tonightCandidates } from "./services/explore.js";
+import { loadFacts, boundedMap } from "./services/facts.js";
+import { mediaKey, sagas } from "../shared/discovery.js";
 import { createSchema } from "graphql-yoga";
 import mongoose from "mongoose";
 import {
@@ -299,7 +305,14 @@ function tasteDetails(raw: TmdbDetails, mediaType: MediaType) {
       : (raw.created_by ?? []).map((member) => ({ id: String(member.id), name: member.name }));
 
   return {
-    franchises: franchisesFor(raw),
+    franchises: [
+      ...new Set([
+        ...franchisesFor(raw),
+        ...sagas
+          .filter((s) => mediaType === "movie" && (s.parts as readonly number[]).includes(raw.id))
+          .map((s) => (s.id === "marvel" ? "Marvel" : s.id === "dc" ? "DC" : s.name)),
+      ]),
+    ],
     collection: raw.belongs_to_collection ?? null,
     genres: (raw.genres ?? []).map((genre) => ({
       id: Number(genre.id),
@@ -337,8 +350,9 @@ function addPreference(
     observations: 0,
   };
   current.total += affinity * weight;
-  current.ratingTotal += rating * weight;
-  current.observations += weight;
+  // Billing order affects affinity, while the displayed mean counts every title equally.
+  current.ratingTotal += rating;
+  current.observations += 1;
   map.set(key, current);
 }
 
@@ -381,7 +395,7 @@ async function loadTasteSource(userId: string) {
   const sourceHash = createHash("sha256")
     .update(
       JSON.stringify({
-        preferenceVersion: 3,
+        preferenceVersion: 5,
         ratings: ratings.map((rating) => [
           rating.tmdbId,
           rating.mediaType,
@@ -398,12 +412,16 @@ async function loadTasteSource(userId: string) {
       }),
     )
     .digest("hex");
-  return { sourceHash, usableRatings: ratings.filter((rating) => rating.seasonNumber == null) };
+  return {
+    sourceHash,
+    dropped: progress.filter((p) => p.mediaType === "tv" && p.status === "DROPPED"),
+    usableRatings: ratings.filter((rating) => rating.seasonNumber == null),
+  };
 }
 
 async function buildTasteProfile(userId: string, force = false): Promise<ScoringProfile> {
   assertDb();
-  const { sourceHash, usableRatings } = await loadTasteSource(userId);
+  const { sourceHash, usableRatings, dropped } = await loadTasteSource(userId);
   // Series already have a single aggregate rating. Keep this lookup local to
   // the request and reuse the records read for cache validation.
   const titleRatings = new Map(
@@ -413,10 +431,31 @@ async function buildTasteProfile(userId: string, force = false): Promise<Scoring
     ]),
   );
   if (!force) {
-    const cached = await TasteProfile.findOne({ userId, sourceHash }).lean();
+    const cached = await TasteProfile.findOne({
+      userId,
+      sourceHash,
+      computedAt: { $gte: new Date(Date.now() - 7 * 86400000) },
+    }).lean();
     if (cached) return { ...(cached as unknown as BuiltTasteProfile), titleRatings };
   }
 
+  const cacheKey = userId + ":" + sourceHash;
+  const ongoing = profileRequests.get(cacheKey);
+  if (ongoing) return ongoing;
+  const request = calculateProfile(
+    userId,
+    { sourceHash, usableRatings, dropped },
+    titleRatings,
+  ).finally(() => profileRequests.delete(cacheKey));
+  profileRequests.set(cacheKey, request);
+  return request;
+}
+const profileRequests = new Map<string, Promise<ScoringProfile>>();
+async function calculateProfile(
+  userId: string,
+  { sourceHash, usableRatings, dropped }: Awaited<ReturnType<typeof loadTasteSource>>,
+  titleRatings: ScoringProfile["titleRatings"],
+): Promise<ScoringProfile> {
   const ratingCount = usableRatings.length;
   const averageRating =
     usableRatings.reduce((sum: number, item) => sum + Number(item.rating ?? 0), 0) /
@@ -429,20 +468,19 @@ async function buildTasteProfile(userId: string, force = false): Promise<Scoring
   const mediaTypeCounts = new Map<MediaType, number>();
   const ratedTitleFeatures: BuiltTasteProfile["ratedTitleFeatures"] = {};
 
-  const details = await Promise.all(
-    usableRatings.slice(0, 80).map(async (rating) => {
-      try {
-        return { rating, details: await fetchTasteDetails(rating.mediaType, rating.tmdbId) };
-      } catch {
-        return { rating, details: null };
-      }
-    }),
+  const abandoned = dropped.filter(
+    (item) => !titleRatings.has(matchItemKey(item.mediaType, item.tmdbId)),
   );
+  const facts = await loadFacts([...usableRatings, ...abandoned]);
+  const details = usableRatings.map((rating) => {
+    const raw = facts.get(mediaKey(rating.mediaType, rating.tmdbId));
+    return { rating, details: raw ? tasteDetails(raw, rating.mediaType) : null };
+  });
 
   for (const entry of details) {
     if (!entry.details) continue;
     // List responses omit cast and crew. Reuse the metadata already read for
-    // the profile so recent ratings get the same match on cards and details.
+    // the profile so rated titles get the same match on cards and details.
     const key = matchItemKey(entry.rating.mediaType, entry.rating.tmdbId);
     ratedTitleFeatures[key] = matchFeatures(entry.details);
     const rating = Number(entry.rating.rating ?? 0);
@@ -465,11 +503,20 @@ async function buildTasteProfile(userId: string, force = false): Promise<Scoring
     }
   }
 
-  const genrePreferences = preferenceList(genreMap, 1, 12);
+  // A drop is a weak signal, never an invented rating or extra observation.
+  const penalties = new Map<number, number>();
+  for (const item of abandoned)
+    for (const genre of facts.get(mediaKey("tv", item.tmdbId))?.genres ?? []) {
+      penalties.set(genre.id, Math.min(4, (penalties.get(genre.id) ?? 0) + 1));
+    }
+  const originalGenres = preferenceList(genreMap, 1, 12);
+  const genrePreferences = originalGenres
+    .map((g) => ({ ...g, score: Math.max(0, g.score - (penalties.get(Number(g.id)) ?? 0)) }))
+    .sort((a, b) => b.score - a.score);
   const actorPreferences = preferenceList(actorMap, 2, 10);
   const directorPreferences = preferenceList(directorMap, 1.5, 8);
   const storyPreferences = preferenceList(storyMap, 1, 10);
-  const excludedGenres = genrePreferences
+  const excludedGenres = originalGenres
     .filter((genre) => genre.score < 35 && genre.observations >= 2)
     .map((genre) => Number(genre.id))
     .filter(Number.isFinite);
@@ -511,7 +558,7 @@ async function buildTasteProfile(userId: string, force = false): Promise<Scoring
     useViewingSignals: true,
   };
 
-  if (details.every((entry) => entry.details)) {
+  if (facts.size === usableRatings.length + abandoned.length) {
     await TasteProfile.findOneAndUpdate(
       { userId },
       { $set: { ...profile, ...demoRecordFields(userId) } },
@@ -1181,10 +1228,10 @@ function mapTasteProfile(profile: BuiltTasteProfile) {
 
 async function buildBingeStats(userId: string) {
   assertDb();
-  const [ratings, progress, episodeCount] = await Promise.all([
+  const [ratings, progress, episodes] = await Promise.all([
     Rating.find({ userId }).sort({ rating: -1, updatedAt: -1 }).lean(),
     WatchProgress.find({ userId }).lean(),
-    EpisodeProgress.countDocuments({ userId }),
+    watchedEpisodes(userId),
   ]);
   const titleRatings = ratings.filter((rating) => rating.seasonNumber == null);
   const movieRatings = titleRatings.filter((rating) => rating.mediaType === "movie");
@@ -1192,14 +1239,20 @@ async function buildBingeStats(userId: string) {
   const watchedMovies = progress.filter(
     (item) => item.mediaType === "movie" && item.status === "COMPLETED",
   );
-  const watchedSeries = progress.filter((item) => item.mediaType === "tv");
+  const watchedSeries = progress.filter(
+    (item) => item.mediaType === "tv" && item.status !== "PLAN_TO_WATCH",
+  );
   const ratingDistributionMap = new Map<number, number>();
   for (const rating of titleRatings) {
     const bucket = Math.round(Number(rating.rating ?? 0) * 2) / 2;
     ratingDistributionMap.set(bucket, (ratingDistributionMap.get(bucket) ?? 0) + 1);
   }
-  const movieMinutes = watchedMovies.length * 105;
-  const seriesMinutes = episodeCount * 42;
+  const facts = await loadFacts(watchedMovies);
+  const movieMinutes = watchedMovies.reduce(
+    (sum, m) => sum + Math.max(0, facts.get(mediaKey("movie", m.tmdbId))?.runtime ?? 0),
+    0,
+  );
+  const seriesMinutes = episodes.reduce((sum, e) => sum + Math.max(0, e.runtime ?? 0), 0);
   const averageRating =
     titleRatings.reduce((sum: number, item) => sum + Number(item.rating ?? 0), 0) /
     Math.max(titleRatings.length, 1);
@@ -1208,7 +1261,7 @@ async function buildBingeStats(userId: string) {
     userId,
     moviesWatched: watchedMovies.length,
     tvSeriesWatched: watchedSeries.length,
-    episodesWatched: episodeCount,
+    episodesWatched: episodes.length,
     moviesRated: movieRatings.length,
     seriesRated: seriesRatings.length,
     averageRating: Number(averageRating.toFixed(2)) || 0,
@@ -1242,6 +1295,7 @@ async function personalizedRecommendationSections(
 
   const watched = await WatchProgress.find({ userId }).select("tmdbId mediaType status").lean();
   const blocked = new Set([
+    ...(await hiddenKeys(userId)),
     ...profile.titleRatings.keys(),
     ...watched.map((item) => matchItemKey(item.mediaType, item.tmdbId)),
   ]);
@@ -1251,23 +1305,49 @@ async function personalizedRecommendationSections(
     .map((genre) => genre.id)
     .filter((id) => /^\d+$/.test(id));
   const targets: MediaType[] = mediaType ? [mediaType] : ["movie", "tv"];
-  const candidates: NormalizedMedia[] = [];
-
-  for (const target of targets) {
-    const genre = topGenres[0];
-    const result = await tmdb<TmdbPage>(`/discover/${target}`, {
-      sort_by: "popularity.desc",
-      with_genres: genre,
-      page: 1,
-      include_adult: false,
+  const jobs = targets.flatMap((target) => {
+    const pages = [
+      { page: 1 },
+      { page: 2 },
+      ...topGenres.map((with_genres) => ({ with_genres, page: 1 })),
+      ...profile.actorPreferences
+        .filter((p) => p.score >= 65 && target === "movie")
+        .slice(0, 2)
+        .map((p) => ({ with_cast: p.id, page: 1 })),
+      ...profile.directorPreferences
+        .filter((p) => p.score >= 65 && target === "movie")
+        .slice(0, 2)
+        .map((p) => ({ with_crew: p.id, page: 1 })),
+    ];
+    return pages.map((params) => async () => {
+      const result = await tmdb<TmdbPage>("/discover/" + target, {
+        ...params,
+        include_adult: false,
+        sort_by: "popularity.desc",
+      });
+      return result.results.filter((m) => !m.adult).map((m) => normalizeMedia(m, target));
     });
-    candidates.push(
-      ...(result.results ?? [])
-        .map((item: TmdbMedia) => normalizeMedia(item, target))
-        .filter((item) => item.posterPath && !blocked.has(`${item.mediaType}:${item.id}`)),
-    );
-  }
-
+  });
+  const seeds = [...profile.titleRatings.values()]
+    .filter((r) => r.rating >= 8 && targets.includes(r.mediaType))
+    .sort((a, b) => b.rating - a.rating)
+    .slice(0, 3);
+  for (const seed of seeds)
+    jobs.push(async () => {
+      const result = await tmdb<TmdbPage>(
+        "/" + seed.mediaType + "/" + seed.tmdbId + "/recommendations",
+      );
+      return result.results.filter((m) => !m.adult).map((m) => normalizeMedia(m, seed.mediaType));
+    });
+  const pool = await boundedMap(jobs, (job) => job().catch(() => []));
+  const candidates = [
+    ...new Map(
+      pool
+        .flat()
+        .filter((m) => m.posterPath && !blocked.has(mediaKey(m.mediaType, m.id)))
+        .map((m) => [mediaKey(m.mediaType, m.id), m]),
+    ).values(),
+  ];
   const socialContext = await buildMatchSocialContext(userId, candidates);
   const scored = candidates
     .map((item) => ({
@@ -1279,10 +1359,24 @@ async function personalizedRecommendationSections(
       ),
     }))
     .filter((item) => item.matchScore.score != null)
-    .sort((a, b) => (b.matchScore.score ?? 0) - (a.matchScore.score ?? 0))
-    .slice(0, Math.min(Math.max(limit, 1), 24));
-
-  const hiddenGems = scored
+    .sort((a, b) => (b.matchScore.score ?? 0) - (a.matchScore.score ?? 0));
+  // Re-rank the shortlist with actual credits and story tags missing from Discover.
+  const length = Math.min(Math.max(limit, 1), 24);
+  const shortlist = scored.slice(0, length + 10);
+  const facts = await loadFacts(shortlist.map((m) => ({ mediaType: m.mediaType, tmdbId: m.id })));
+  for (const item of shortlist) {
+    const raw = facts.get(mediaKey(item.mediaType, item.id));
+    if (raw)
+      item.matchScore = scoreFromProfile(
+        profile,
+        { ...item, ...tasteDetails(raw, item.mediaType) },
+        socialContext.signals.get(mediaKey(item.mediaType, item.id)),
+      );
+  }
+  shortlist.sort((a, b) => (b.matchScore.score ?? 0) - (a.matchScore.score ?? 0));
+  const main = shortlist.slice(0, length);
+  const hiddenGems = shortlist
+    .slice(main.length)
     .filter((item) => Number(item.popularity ?? 0) < 100 && (item.matchScore.score ?? 0) >= 65)
     .slice(0, Math.min(10, limit));
 
@@ -1290,7 +1384,7 @@ async function personalizedRecommendationSections(
     {
       title: "Recommended For You",
       subtitle: "Nach deinem TasteDNA-Profil sortiert",
-      items: scored,
+      items: main,
     },
     {
       title: "Hidden Gems For You",
@@ -1349,10 +1443,16 @@ async function syncSeriesRatingFromSeasons(userId: string, tmdbId: number) {
 }
 
 async function markMovieCompletedFromRating(input: RatingInput, userId: string) {
+  const prior = await WatchProgress.findOne({
+    userId,
+    tmdbId: input.tmdbId,
+    mediaType: "movie",
+    status: "COMPLETED",
+  }).lean();
   return upsertWatchProgress({ ...input, status: "COMPLETED", totalEpisodes: 1 }, userId, {
     status: "COMPLETED",
     totalEpisodes: 1,
-    watchedAt: new Date(),
+    watchedAt: prior?.watchedAt ?? new Date(),
   });
 }
 
@@ -1392,9 +1492,9 @@ async function markSeasonCompletedFromRating(
           airDate: episode.airDate ?? null,
           runtime: episode.runtime ?? null,
           stillPath: episode.stillPath ?? null,
-          watchedAt,
           ...demoRecordFields(userId),
         },
+        $setOnInsert: { watchedAt },
       },
       upsert: true,
     },
@@ -1451,8 +1551,137 @@ function assertDb() {
   }
 }
 
+function seriesStatus(raw: TmdbDetails) {
+  if (raw.status === "Ended") return "Beendet";
+  if (raw.status === "Canceled" || raw.status === "Cancelled") return "Abgesetzt";
+  if (raw.next_episode_to_air?.air_date) return "Neue Folgen angekündigt";
+  if (raw.status === "Returning Series") return "Fortlaufend";
+  if (raw.status === "In Production") return "In Produktion";
+  return raw.status === "Planned" ? "Geplant" : null;
+}
+async function hiddenKeys(userId: string) {
+  const entries = await LibraryEntry.find({ userId, hidden: true })
+    .select("mediaType tmdbId")
+    .lean();
+  return new Set(entries.map((e) => mediaKey(e.mediaType, e.tmdbId)));
+}
+
 const resolvers: Resolvers = {
   Query: {
+    library: (_, __, context) => getLibrary(authorizeUser(context)),
+    yearReview: async (_, args, context) => {
+      const userId = authorizeUser(context);
+      return buildReview(userId, await getUserRatings(userId), args.year);
+    },
+    directory: (_, args) => directory(args.query),
+    showcase: async (_, args, context) => {
+      const data = await showcase(args.kind, args.id);
+      const items = data.items.map((m) => normalizeMedia(m));
+      return { ...data, items: await scoreMediaBatchForContext(items, context) };
+    },
+    watchlistMatches: async (_, __, context) => {
+      const saved = await WatchlistItem.find({ userId: authorizeUser(context) }).lean();
+      const facts = await loadFacts(saved);
+      const items = saved.flatMap((s) => {
+        const raw = facts.get(mediaKey(s.mediaType, s.tmdbId));
+        return raw
+          ? [{ ...normalizeMedia(raw, s.mediaType), ...tasteDetails(raw, s.mediaType) }]
+          : [];
+      });
+      return scoreMediaBatchForContext(items, context);
+    },
+    tonight: async (_, { filter }, context) => {
+      const userId = authorizeUser(context);
+      const media = filter.media ?? "movie";
+      const [pool, hidden, profile, progress] = await Promise.all([
+        tonightCandidates(filter),
+        hiddenKeys(userId),
+        buildTasteProfile(userId),
+        WatchProgress.find({
+          userId,
+          mediaType: media,
+          status: media === "movie" ? "COMPLETED" : { $ne: "PLAN_TO_WATCH" },
+        }).lean(),
+      ]);
+      const seen = new Set(progress.map((p) => p.tmdbId));
+      const items = pool
+        .filter(
+          (m) =>
+            !hidden.has(mediaKey(media, m.id)) &&
+            (!filter.hideSeen ||
+              (!seen.has(m.id) && !profile.titleRatings.has(matchItemKey(media, m.id)))),
+        )
+        .map((m) => normalizeMedia(m, media));
+      const social = await buildMatchSocialContext(userId, items);
+      const score = (m: NormalizedMedia) =>
+        scoreFromProfile(profile, m, social.signals.get(matchItemKey(media, m.id)));
+      const bonus = (m: NormalizedMedia) =>
+        filter.audience === "pair" && m.genreIds.some((id) => id === 35 || id === 10749) ? 4 : 0;
+      const ranked = items
+        .map((m) => ({ ...m, rank: (score(m).score ?? 0) + bonus(m) }))
+        .sort((a, b) => b.rank - a.rank);
+      const providers = filter.providers.flatMap((id) => id.split("|"));
+      const picks: NormalizedMedia[] = [];
+      for (let start = 0; start < ranked.length && picks.length < 3; start += 10) {
+        const batch = ranked.slice(start, start + 10);
+        const facts = await loadFacts(batch.map((m) => ({ mediaType: m.mediaType, tmdbId: m.id })));
+        const pilots =
+          media === "tv"
+            ? await boundedMap(batch, async (m) => {
+                const season = await getSeasonRaw(m.id, 1).catch(() => null);
+                return season?.episodes?.find((ep) => ep.episode_number === 1)?.runtime;
+              })
+            : [];
+        for (const [index, m] of batch.entries()) {
+          const raw = facts.get(mediaKey(media, m.id));
+          const minutes = media === "movie" ? raw?.runtime : pilots[index];
+          if (!raw || !minutes || minutes < 1 || minutes > filter.minutes) continue;
+          const available = (
+            raw["watch/providers"]?.results?.[WATCH_REGION]?.flatrate ?? []
+          ).filter((p) => !providers.length || providers.includes(String(p.provider_id)));
+          if (providers.length && !available.length) continue;
+          const candidate = { ...m, ...tasteDetails(raw, media) };
+          const matchScore = score(candidate);
+          if ((matchScore.score ?? 0) < filter.minimum) continue;
+          if (matchScore.score != null) {
+            const overlap = matchEvidence(mediaKey(media, m.id), candidate, profile).factors.find(
+              (f) =>
+                ["FRANCHISE", "COLLECTION", "ACTOR", "DIRECTOR", "CREATOR"].includes(f.kind) &&
+                f.averageRating >= 7 &&
+                f.highCount > 0,
+            );
+            if (overlap) {
+              const example = overlap.examples[0];
+              const connection =
+                overlap.kind === "ACTOR"
+                  ? "Mit " + overlap.name
+                  : overlap.kind === "DIRECTOR"
+                    ? "Regie von " + overlap.name
+                    : overlap.kind === "CREATOR"
+                      ? "Von " + overlap.name
+                      : "Auch aus der Reihe „" + overlap.name + "“";
+              matchScore.reasons.unshift(
+                connection +
+                  ". Für „" +
+                  example.title +
+                  "“ hast du " +
+                  String(example.rating).replace(".", ",") +
+                  "/10 vergeben.",
+              );
+            }
+          }
+          matchScore.reasons.unshift(
+            [
+              (media === "tv" ? "Pilotfolge · " : "") + minutes + " Min.",
+              ...available.map((p) => p.provider_name),
+            ].join(" · "),
+          );
+          picks.push({ ...m, matchScore });
+        }
+      }
+      const rank = (m: NormalizedMedia) => (m.matchScore?.score ?? 0) + bonus(m);
+      return picks.sort((a, b) => rank(b) - rank(a)).slice(0, 3);
+    },
     me: async (_root: unknown, _args, context) => {
       const user = context?.user ?? null;
       if (!user) return null;
@@ -1669,15 +1898,25 @@ const resolvers: Resolvers = {
               ),
             )
           : null;
+      const excluded = effectiveUserId && hasDb() ? await hiddenKeys(effectiveUserId) : new Set();
       const recommendationItems = (raw.recommendations?.results ?? [])
         .map((item: TmdbMedia) => normalizeMedia(item, args.media))
-        .filter((item) => item.posterPath)
+        .filter((item) => item.posterPath && !excluded.has(mediaKey(item.mediaType, item.id)))
         .slice(0, 20);
 
       return {
         id: raw.id,
         mediaType: args.media,
         title: raw.title ?? raw.name ?? "Untitled",
+        seriesStatus: args.media === "tv" ? seriesStatus(raw) : null,
+        directors: detailScoreItem.directors.map((p) => ({
+          id: Number(p.id),
+          name: p.name,
+          image: null,
+        })),
+        collection: raw.belongs_to_collection
+          ? { ...raw.belongs_to_collection, image: null }
+          : null,
         tagline: raw.tagline ?? "",
         overview: raw.overview ?? "",
         posterPath: raw.poster_path ?? null,
@@ -1723,11 +1962,13 @@ const resolvers: Resolvers = {
         matchScore: detailMatchScore,
       };
     },
-    recommendations: async (_: unknown, args) => {
+    recommendations: async (_: unknown, args, context) => {
+      const excluded = context.user && hasDb() ? await hiddenKeys(context.user.id) : new Set();
       const result = await tmdb<TmdbPage>(`/${args.media}/${args.id}/recommendations`);
-      return (result.results ?? [])
+      const items = (result.results ?? [])
         .map((item: TmdbMedia) => normalizeMedia(item, args.media))
-        .filter((item) => item.posterPath);
+        .filter((item) => item.posterPath && !excluded.has(mediaKey(item.mediaType, item.id)));
+      return scoreMediaBatchForContext(items, context);
     },
     watchlist: async (_: unknown, args, context) => {
       const userId = authorizeUser(context, args.userId);
@@ -1984,6 +2225,9 @@ const resolvers: Resolvers = {
     },
   },
   Mutation: {
+    editLibrary: (_, { input }, context) => editLibrary(authorizeUser(context), input),
+    importRatings: (_, { rows, preview }, context) =>
+      importRatings(authorizeUser(context), rows, preview),
     register: async (_root: unknown, args, context) => {
       const user = await registerUser(args.input);
       await setAuthCookie(context.response, user, context.request);
@@ -2143,9 +2387,9 @@ const resolvers: Resolvers = {
               airDate: input.airDate ?? null,
               runtime: input.runtime ?? null,
               stillPath: input.stillPath ?? null,
-              watchedAt: new Date(),
               ...demoRecordFields(userId),
             },
+            $setOnInsert: { watchedAt: new Date() },
           },
           { upsert: true, new: true },
         );
@@ -2205,9 +2449,9 @@ const resolvers: Resolvers = {
                 airDate: episode.airDate ?? null,
                 runtime: episode.runtime ?? null,
                 stillPath: episode.stillPath ?? null,
-                watchedAt: new Date(),
                 ...demoRecordFields(userId),
               },
+              $setOnInsert: { watchedAt: new Date() },
             },
             upsert: true,
           },

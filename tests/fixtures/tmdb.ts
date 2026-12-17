@@ -76,6 +76,28 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
   const path = url.pathname.replace(/^\/3/, "");
   response.setHeader("Content-Type", "application/json");
   const send = (value: unknown) => response.end(JSON.stringify(value));
+  if (path === "/search/person") return send({ results: [{ name: "Alex Example", id: 1 }] });
+  if (path === "/search/collection") return send({ results: [{ name: "Dune Filmreihe", id: 21 }] });
+  if (path === "/collection/21")
+    return send({
+      name: "Dune Filmreihe",
+      parts: fixtureMovies.filter((m) => [438631, 693134].includes(m.id)),
+    });
+  if (path === "/person/1" || path === "/person/2")
+    return send({
+      name: path.endsWith("1") ? "Alex Example" : "Taylor Example",
+      combined_credits: {
+        cast: [
+          ...fixtureMovies,
+          ...fixtureSeries,
+          { ...movie(999999, "Zukunft"), release_date: "2999-01-01" },
+        ],
+        crew: [],
+      },
+    });
+  if (/^\/find\/tt09100\d\d$/.test(path))
+    return send({ movie_results: [movie(Number(path.slice(-6)), "Import " + path.slice(-6))] });
+  if (path === "/find/tt0133093") return send({ movie_results: [fixtureMovies[0]] });
   const season = path.match(/^\/tv\/(\d+)\/season\/(\d+)$/);
   if (season) {
     const number = Number(season[2]);
@@ -130,6 +152,17 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
     const item = [...fixtureMovies, ...fixtureSeries].find(
       (item) => item.id === id && item.media_type === detail[1],
     );
+    if (
+      !item &&
+      detail[1] === "movie" &&
+      ((id >= 910000 && id < 910100) || [11, 1893, 1894].includes(id))
+    )
+      return send({
+        ...movie(id, "Film " + id),
+        runtime: 90,
+        genres: [genres[0]],
+        credits: { cast: [{ id: 3, name: "Test Person" }], crew: [] },
+      });
     if (!item) {
       response.statusCode = 404;
       return send({ status_message: "Fixture title not found" });
@@ -142,6 +175,7 @@ export function metadataFixture(request: IncomingMessage, response: ServerRespon
       production_companies: [155, 900010].includes(id) ? [{ id: 12, name: "DC Comics" }] : [],
       tagline: "Ein neuer Blick auf vertraute Geschichten.",
       runtime: 120,
+      status: detail[1] === "tv" ? "Ended" : "Released",
       number_of_episodes: id === 1396 ? 20 : 5,
       number_of_seasons: 2,
       seasons: [0, 1, 2].map((number) => ({

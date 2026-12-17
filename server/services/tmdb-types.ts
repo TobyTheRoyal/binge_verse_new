@@ -3,6 +3,8 @@ import type { MediaType } from "../../shared/catalog.js";
 export interface TmdbMedia {
   id: number;
   media_type?: MediaType | "person";
+  original_title?: string;
+  adult?: boolean;
   original_language?: string;
   title?: string;
   name?: string;
@@ -63,6 +65,8 @@ interface TmdbPerson {
 export interface TmdbDetails extends TmdbMedia {
   belongs_to_collection?: { id: number; name: string } | null;
   production_companies?: { id: number; name: string }[];
+  status?: string;
+  next_episode_to_air?: { air_date?: string | null } | null;
   tagline?: string;
   runtime?: number | null;
   episode_run_time?: number[];

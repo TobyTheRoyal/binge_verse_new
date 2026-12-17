@@ -1,3 +1,7 @@
+import { useViewing } from "@/lib/extras";
+import { mediaKey } from "../../shared/discovery";
+import { Link } from "@/lib/navigation";
+import { useAuth } from "@/lib/auth-context";
 import { useMediaSuggestions } from "@/hooks/use-media-suggestions";
 import { STREAMING_PROVIDERS } from "../../shared/catalog";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -39,6 +43,10 @@ const STREAMING_PROVIDERS_AT = STREAMING_PROVIDERS.map((provider) => ({
 }));
 export function BrowsePage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const viewing = useViewing();
+  const [hideSeen, setHideSeen] = useState(false);
+  const own = viewing.library?.providers.join("|");
   const searchParams = useSearchParams();
   const q = searchParams.get("q") ?? "";
   const type = searchParams.get("type") === "tv" ? "tv" : "movie";
@@ -88,7 +96,7 @@ export function BrowsePage() {
     getNextPageParam: (lastPage) =>
       lastPage.page < lastPage.total_pages ? lastPage.page + 1 : undefined,
   });
-  const results = useMemo(() => {
+  const allResults = useMemo(() => {
     const seen = new Set<string>();
     const items: MediaItem[] = [];
     for (const page of resultsQ.data?.pages ?? []) {
@@ -101,6 +109,10 @@ export function BrowsePage() {
     }
     return items;
   }, [resultsQ.data]);
+  const results = allResults.filter((m) => {
+    const key = mediaKey(m.media_type, m.id);
+    return (!hideSeen || !viewing.seen.has(key)) && (isSearch || !viewing.hidden.has(key));
+  });
   const hasNextPage = resultsQ.hasNextPage;
   const isFetchingNextPage = resultsQ.isFetchingNextPage;
   const fetchNextPage = resultsQ.fetchNextPage;
@@ -303,6 +315,7 @@ export function BrowsePage() {
                 className="h-11 min-w-0 rounded-md border border-input bg-surface px-3 text-sm sm:max-w-56"
               >
                 <option value="">Alle Anbieter</option>
+                {own && own.split("|").length > 1 && <option value={own}>Meine Abos</option>}
                 {STREAMING_PROVIDERS_AT.map((provider) => (
                   <option key={provider.v} value={provider.v}>
                     {provider.l}
@@ -327,6 +340,25 @@ export function BrowsePage() {
         </form>
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        <Link className="choice" href="/explore">
+          Filmreihen & Personen
+        </Link>
+        {user && (
+          <button className="choice" aria-pressed={hideSeen} onClick={() => setHideSeen(!hideSeen)}>
+            Gesehenes ausblenden
+          </button>
+        )}
+        {own && !isSearch && (
+          <button
+            className="choice"
+            aria-pressed={provider === own}
+            onClick={() => update({ provider: provider === own ? undefined : own })}
+          >
+            Meine Abos
+          </button>
+        )}
+      </div>
       {resultsQ.isError ? (
         <div role="alert" className="py-20 text-center text-muted-foreground">
           <p>Die Titel konnten nicht geladen werden.</p>
@@ -342,7 +374,7 @@ export function BrowsePage() {
         <div className="py-20 grid place-items-center text-muted-foreground">
           <Loader2 className="animate-spin" />
         </div>
-      ) : results.length > 0 ? (
+      ) : results.length > 0 || hasNextPage ? (
         <>
           <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
             <span>

@@ -179,13 +179,19 @@ export function Navbar() {
         <div className="ml-auto flex shrink-0 items-center gap-2 sm:ml-0">
           {user ? (
             <>
-              <div className="flex items-center gap-2 text-sm" title={user.name}>
+              <Link
+                href="/library"
+
+                className="flex items-center gap-2 text-sm"
+                title={user.name}
+              >
                 <div className="grid size-9 place-items-center rounded-full border border-primary/25 bg-primary/10 text-xs font-bold text-primary">
                   {user.name.charAt(0).toUpperCase()}
                 </div>
                 <span className="hidden max-w-24 truncate font-medium 2xl:inline">{user.name}</span>
                 {user.isDemo && <span className="text-xs font-semibold text-primary">Demo</span>}
-              </div>
+                <span className="sr-only">Meine Bibliothek und Einstellungen</span>
+              </Link>
               <button
                 onClick={async () => {
                   try {

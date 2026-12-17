@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, RefreshCw } from "lucide-react";
+import { useYearReview } from "@/lib/extras";
+import { Favorites, Trends } from "@/components/YearHighlights";
 import { MatchScore } from "@/components/MatchScore";
 import { MediaCard } from "@/components/MediaCard";
 import { useAuth } from "@/lib/auth-context";
@@ -15,9 +17,15 @@ function PreferenceBars({ title, items }: { title: string; items: TastePreferenc
           {items.slice(0, 8).map((item) => (
             <div key={item.id}>
               <div className="mb-1 flex items-center justify-between gap-3 text-sm">
-                <span className="font-semibold">{item.name}</span>
+                {["Schauspieler", "Regie & Creator"].includes(title) ? (
+                  <Link href={"/person/" + item.id} className="font-semibold hover:text-primary">
+                    {item.name}
+                  </Link>
+                ) : (
+                  <span className="font-semibold">{item.name}</span>
+                )}
                 <span className="text-xs text-muted-foreground">
-                  {item.score}% · {item.observations} Signale
+                  {item.score}% · Ø {item.averageRating.toFixed(1)} / 10
                 </span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-background">
@@ -40,6 +48,7 @@ function PreferenceBars({ title, items }: { title: string; items: TastePreferenc
 
 export function TasteDnaPage() {
   const { user } = useAuth();
+  const review = useYearReview();
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["taste-dna", user?.id],
@@ -83,7 +92,7 @@ export function TasteDnaPage() {
   }
 
   const { profile, stats, recommendations } = query.data;
-  const hours = Math.round(stats.estimatedMinutesWatched / 60);
+  const hours = Math.floor(stats.estimatedMinutesWatched / 60);
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-8">
@@ -110,7 +119,7 @@ export function TasteDnaPage() {
             ["Confidence", `${profile.confidence}%`],
             ["Bewertungen", String(profile.ratingCount)],
             ["Ø Bewertung", profile.averageRating.toFixed(1)],
-            ["Watchtime", `${hours}h geschätzt`],
+            ["Watchtime", `${hours}h ${stats.estimatedMinutesWatched % 60}min`],
           ].map(([label, value]) => (
             <div key={label} className="rounded-2xl border border-border bg-background p-4">
               <div className="text-xs text-muted-foreground">{label}</div>
@@ -121,6 +130,12 @@ export function TasteDnaPage() {
       </section>
 
       <div className="grid gap-5 lg:grid-cols-2">
+        {review.data && (
+          <>
+            <Favorites data={review.data.universes} />
+            <Trends periods={review.data.periods} />
+          </>
+        )}
         <PreferenceBars title="Lieblingsgenres" items={profile.genrePreferences} />
         <PreferenceBars title="StoryDNA-Themen" items={profile.storyPreferences} />
         <PreferenceBars title="Schauspieler" items={profile.actorPreferences} />
@@ -128,7 +143,12 @@ export function TasteDnaPage() {
       </div>
 
       <section className="border-y border-border py-6">
-        <h2 className="text-lg font-extrabold">BingeStats</h2>
+        <div className="flex flex-wrap justify-between gap-3">
+          <h2 className="text-lg font-extrabold">BingeStats</h2>
+          <Link className="text-primary" href="/stats">
+            Aktivitätskalender & Binge Wrapped →
+          </Link>
+        </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ["Filme gesehen", stats.moviesWatched],

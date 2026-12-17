@@ -8,6 +8,8 @@ import {
   useWatchProgressList,
   type WatchStatus,
 } from "@/lib/user-data";
+import { useWatchlistMatches } from "@/lib/extras";
+import { mediaKey } from "../../shared/discovery";
 import { Link } from "@/lib/navigation";
 
 const STATUS_LABELS: Record<WatchStatus, string> = {
@@ -20,11 +22,12 @@ const STATUS_LABELS: Record<WatchStatus, string> = {
 
 export function WatchlistPage() {
   const { user } = useAuth();
+  const matches = useWatchlistMatches();
   const { items, remove } = useWatchlist();
   const { items: progressItems } = useWatchProgressList();
   const { setStatus, updating } = useWatchProgressActions();
   const [filter, setFilter] = useState<"all" | "movie" | "tv">("all");
-  const [sort, setSort] = useState<"added" | "title" | "rating">("added");
+  const [sort, setSort] = useState<"added" | "title" | "rating" | "match">("added");
   const progressByKey = useMemo(
     () => new Map(progressItems.map((entry) => [`${entry.media_type}-${entry.id}`, entry])),
     [progressItems],
@@ -34,10 +37,16 @@ export function WatchlistPage() {
     let arr = filter === "all" ? items : items.filter((x) => x.media_type === filter);
     arr = [...arr];
     if (sort === "title") arr.sort((a, b) => a.title.localeCompare(b.title));
+    else if (sort === "match")
+      arr.sort(
+        (a, b) =>
+          (matches.data?.get(mediaKey(b.media_type, b.id)) ?? -1) -
+          (matches.data?.get(mediaKey(a.media_type, a.id)) ?? -1),
+      );
     else if (sort === "rating") arr.sort((a, b) => b.vote_average - a.vote_average);
     else arr.sort((a, b) => b.addedAt - a.addedAt);
     return arr;
-  }, [items, filter, sort]);
+  }, [items, filter, sort, matches.data]);
 
   if (!user) {
     return (
@@ -84,11 +93,12 @@ export function WatchlistPage() {
           <select
             aria-label="Watchlist sortieren"
             value={sort}
-            onChange={(e) => setSort(e.target.value as "added" | "title" | "rating")}
+            onChange={(e) => setSort(e.target.value as "added" | "title" | "rating" | "match")}
             className="h-11 px-3 rounded-md bg-surface border border-input text-sm"
           >
             <option value="added">Zuletzt hinzugefügt</option>
             <option value="title">Titel A-Z</option>
+            <option value="match">Mein Match</option>
             <option value="rating">Beste Bewertung</option>
           </select>
         </div>
@@ -126,6 +136,11 @@ export function WatchlistPage() {
                   >
                     {it.title}
                   </Link>
+                  {matches.data?.get(mediaKey(it.media_type, it.id)) != null && (
+                    <div className="text-xs font-bold text-primary">
+                      {matches.data.get(mediaKey(it.media_type, it.id))}% Match
+                    </div>
+                  )}
                   <div className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
                     <span>{year}</span>
                     <span className="size-1 rounded-full bg-muted-foreground/40" />
