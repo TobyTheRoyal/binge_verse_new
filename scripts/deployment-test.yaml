@@ -1,0 +1,9 @@
+services:
+  app:
+    platform: linux/amd64
+    image: ${TEST_IMAGE:-bingeverse:local-check}
+  mongo:
+    image: mongo:8
+    command: ["--replSet","rs0","--bind_ip_all"]
+  caddy:
+    ports: !override []

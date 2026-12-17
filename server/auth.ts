@@ -147,6 +147,11 @@ function assertDb() {
 export async function registerUser(input: unknown) {
   if (!config.REGISTRATION_ENABLED)
     throw new PublicError("Neue Registrierungen sind hier deaktiviert.", 403);
+  return createPersonalAccount(input);
+}
+
+// Called directly only by the local operator CLI. Both public registration paths use registerUser.
+export async function createPersonalAccount(input: unknown) {
   assertDb();
   const parsed = registrationSchema.safeParse(input);
   if (!parsed.success)

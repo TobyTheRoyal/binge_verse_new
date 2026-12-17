@@ -1,3 +1,12 @@
+# Deployment secrets and private downloads
+*.age
+*.agekey
+*.pem
+*.key
+bingeverse-*.json
+rclone.conf
+backup.recipient
+.release
 # Logs
 logs
 *.log

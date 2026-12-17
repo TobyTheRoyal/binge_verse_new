@@ -1,3 +1,4 @@
+import { useAuth } from "@/lib/auth-context";
 import { useLibrary } from "@/lib/extras";
 import { Link } from "@/lib/navigation";
 import { Page, Providers, LoadState } from "@/components/Discovery";
@@ -7,6 +8,7 @@ import { accents, mediaKey } from "../../shared/discovery";
 import type { LibraryEntry } from "../../shared/api.generated";
 
 export default function LibraryPage() {
+  const { user } = useAuth();
   const { data, save, isError } = useLibrary();
   const href = (e: LibraryEntry) => "/title/" + e.mediaType + "/" + e.tmdbId;
   const notes = data?.entries.filter((e) => e.review || e.note) ?? [];
@@ -146,6 +148,18 @@ export default function LibraryPage() {
             </section>
           </div>
           <RatingImport />
+          {user && !user.isDemo && (
+            <section className="panel">
+              <h2>Bibliothek sichern</h2>
+              <p className="hint">
+                Enthält deine Bewertungen, Staffeln, Watchlist, Fortschritte, Listen, Notizen und
+                Einstellungen. Bewahre die unverschlüsselte Datei privat auf.
+              </p>
+              <a className="choice" href="/api/export" download>
+                JSON herunterladen
+              </a>
+            </section>
+          )}
         </>
       ) : (
         <LoadState error={isError} />

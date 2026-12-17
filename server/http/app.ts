@@ -21,6 +21,7 @@ import {
   setAuthCookie,
 } from "../auth.js";
 import { graphqlProtectionPlugins, inspectGraphqlRequest } from "../graphql/limits.js";
+import { exportLibrary } from "../services/archive.js";
 import { startDemo } from "../demo/service.js";
 
 export async function createApplication(
@@ -37,7 +38,11 @@ export async function createApplication(
   const redis = config.REDIS_URL
     ? createClient({
         url: config.REDIS_URL,
-        socket: { connectTimeout: 5000, reconnectStrategy: false },
+        disableOfflineQueue: true,
+        socket: {
+          connectTimeout: 5000,
+          reconnectStrategy: (attempts) => Math.min(250 * 2 ** attempts, 5000),
+        },
       })
     : null;
   redis?.on("error", () => console.error("Rate-limit storage unavailable."));
@@ -149,6 +154,13 @@ export async function createApplication(
       demoEnabled: config.DEMO_ENABLED,
       registrationEnabled: config.REGISTRATION_ENABLED,
     });
+  });
+  app.get("/api/export", limit("export", 10), async (request, response) => {
+    const user = await getAuthUserFromRequest(request);
+    if (!user) throw new PublicError("Bitte melde dich an.", 401);
+    if (user.isDemo) throw new PublicError("Nur für persönliche Konten verfügbar.", 403);
+    const archive = await exportLibrary(user.id, config.isProduction);
+    response.attachment(`bingeverse-${archive.exportedAt.slice(0, 10)}.json`).json(archive);
   });
   app.post("/api/demo", demoLimiter, demoDailyLimiter, async (request, response) => {
     const existing = await getAuthUserFromRequest(request);

@@ -555,7 +555,7 @@ async function calculateProfile(
     await TasteProfile.findOneAndUpdate(
       { userId },
       { $set: { ...profile, ...demoRecordFields(userId) } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: "after" },
     );
   }
   return { ...profile, titleRatings };
@@ -1137,7 +1137,7 @@ async function upsertWatchProgress(
       },
       $setOnInsert: { createdAt: new Date() },
     },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   );
   return doc;
 }
@@ -1431,7 +1431,7 @@ async function syncSeriesRatingFromSeasons(userId: string, tmdbId: number) {
         ...demoRecordFields(userId),
       },
     },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   );
 }
 
@@ -2154,7 +2154,7 @@ const resolvers: Resolvers = {
       if (!saved.length) return [];
       const pairs = saved.map((item) => ({ tmdbId: item.tmdbId, mediaType: item.mediaType }));
       const filter = {
-        publicationStatus: "PUBLISHED",
+        publicationStatus: "PUBLISHED" as const,
         region: String(args.region ?? WATCH_REGION).toUpperCase(),
         $or: pairs,
       };
@@ -2246,7 +2246,7 @@ const resolvers: Resolvers = {
       const doc = await WatchlistItem.findOneAndUpdate(
         { userId, tmdbId: input.tmdbId, mediaType: input.mediaType },
         { $setOnInsert: input },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: "after" },
       );
       return mapSaved(doc);
     },
@@ -2280,7 +2280,7 @@ const resolvers: Resolvers = {
           seasonNumber: input.seasonNumber ?? null,
         },
         { $set: { ...input, seasonAirDate } },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: "after" },
       );
 
       await WatchlistItem.deleteOne({
@@ -2384,7 +2384,7 @@ const resolvers: Resolvers = {
             },
             $setOnInsert: { watchedAt: new Date() },
           },
-          { upsert: true, new: true },
+          { upsert: true, returnDocument: "after" },
         );
       } else {
         await EpisodeProgress.deleteOne({
@@ -2478,7 +2478,7 @@ const resolvers: Resolvers = {
         const doc = await ReleaseEvent.findByIdAndUpdate(
           duplicate._id,
           { $set: { ...input, createdBy: duplicate.createdBy } },
-          { new: true },
+          { returnDocument: "after" },
         );
         if (!doc) throw new PublicError("Release nicht gefunden.");
         return mapReleaseEvent(doc);
@@ -2498,7 +2498,11 @@ const resolvers: Resolvers = {
       );
       const duplicate = await ReleaseEvent.findOne(releaseDuplicateFilter(input, args.id));
       if (duplicate) throw new PublicError("Dieser Release existiert bereits.");
-      const doc = await ReleaseEvent.findByIdAndUpdate(args.id, { $set: input }, { new: true });
+      const doc = await ReleaseEvent.findByIdAndUpdate(
+        args.id,
+        { $set: input },
+        { returnDocument: "after" },
+      );
       if (!doc) throw new PublicError("Release nicht gefunden.");
       return mapReleaseEvent(doc);
     },
@@ -2534,7 +2538,11 @@ const resolvers: Resolvers = {
         );
         const duplicate = await ReleaseEvent.findOne(releaseDuplicateFilter(input, id));
         if (duplicate) continue;
-        const doc = await ReleaseEvent.findByIdAndUpdate(id, { $set: input }, { new: true });
+        const doc = await ReleaseEvent.findByIdAndUpdate(
+          id,
+          { $set: input },
+          { returnDocument: "after" },
+        );
         if (doc) docs.push(doc);
       }
       return docs.map((doc) => mapReleaseEvent(doc));
@@ -2714,7 +2722,7 @@ function mapReleaseEvent(doc: ReleaseEventRecord, watchlistMatches = new Set<str
 }
 
 function buildReleaseFilter(args: ReleaseEventFilterInput, publicOnly = true) {
-  const filter: mongoose.FilterQuery<ReleaseEventRecord> = {};
+  const filter: mongoose.QueryFilter<ReleaseEventRecord> = {};
   if (publicOnly) filter.publicationStatus = "PUBLISHED";
   else if (args.publicationStatus) filter.publicationStatus = args.publicationStatus;
   if (args.region) filter.region = String(args.region).toUpperCase();

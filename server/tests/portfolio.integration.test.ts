@@ -148,6 +148,18 @@ test(
       assert.equal((await gql(ratingsQuery, cookieA, { id: userA.id })).data.ratings.length, 8);
       assert.ok((await gql(ratingsQuery, cookieA, { id: userB.id })).errors?.length);
       assert.ok((await gql("{adminReleaseStats{drafts}}", cookieA)).errors?.length);
+      assert.equal((await fetch(base + "/api/export")).status, 401);
+      assert.equal(
+        (await fetch(base + "/api/export", { headers: { Cookie: cookieA } })).status,
+        403,
+      );
+      await client.db(dbName).collection("ratings").insertOne({
+        userId: "personal",
+        mediaType: "movie",
+        tmdbId: 157336,
+        rating: 9,
+        seasonNumber: null,
+      });
       const scores = await gql(
         "{matchScores(items:[{tmdbId:157336,mediaType:movie}]){communityRatingCount similarUserCount}}",
         cookieA,

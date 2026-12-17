@@ -97,7 +97,9 @@ export async function buildMatchSocialContext(userId: string, items: Item[]) {
     if (mediaType && Number.isSafeInteger(tmdbId) && tmdbId > 0)
       unique.set(keyFor(mediaType, tmdbId), { mediaType, tmdbId });
   }
-  if (!unique.size) return { signals: new Map<string, MatchSocialSignal>(), similarUserCount: 0 };
+  // A single private rating can be reconstructed from a community average.
+  if (userId.startsWith("demo:") || !unique.size)
+    return { signals: new Map<string, MatchSocialSignal>(), similarUserCount: 0 };
   const similarUsers = (await neighbors.fetch(userId)) ?? [];
   const branches = similarUsers.map((user) => ({
     case: { $eq: ["$userId", user._id] },

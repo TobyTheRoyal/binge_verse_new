@@ -2,23 +2,22 @@ name: Quality Checks
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      mongo:
-        image: mongo:8
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1}).ok'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
     steps:
+      - name: Start single-node MongoDB replica set for transaction tests
+        run: |
+          docker run -d --name test-mongo -p 127.0.0.1:27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          for i in {1..30}; do
+            if docker exec test-mongo mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec test-mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -49,3 +48,38 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+  deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/portfolio_demo' && vars.NETCUP_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: netcup-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build production image on the runner
+        run: docker build --pull --platform linux/amd64 --label org.opencontainers.image.revision="$GITHUB_SHA" -t "bingeverse:$GITHUB_SHA" .
+      - name: Test production stack on an isolated network
+        run: TEST_IMAGE="bingeverse:$GITHUB_SHA" bash scripts/test-deployment.sh
+      - name: Send image to verified VPS and wait for readiness
+        env:
+          HOST: ${{ secrets.NETCUP_HOST }}
+          KNOWN_HOSTS: ${{ secrets.NETCUP_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.NETCUP_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/portfolio_demo" --jq .sha)
+          if [[ $latest != "$GITHUB_SHA" ]]; then echo "Newer commit on deployment branch"; exit 0; fi
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" >"$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" >"$dir/known_hosts"
+          docker save "bingeverse:$GITHUB_SHA" | gzip -1 |
+            ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=20 "root@$HOST" "deploy $GITHUB_SHA"

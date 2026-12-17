@@ -1,0 +1,13 @@
+[Unit]
+Description=Encrypted offsite backup of the personal BingeVerse library
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/binge/backup.sh
+TimeoutStartSec=15min
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077

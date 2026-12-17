@@ -19,7 +19,7 @@ Open `/demo` and select **Demo starten**. No shared password or registration is 
 
 Demo sessions expire after 24 hours by default; MongoDB TTL indexes subsequently remove their personal documents. Normal user records do not have demo expiry fields.
 
-- [Free deployment guide, in German](docs/deployment-free.md): publish the real full-stack application on Render Free with Atlas Free. No public URL has been provisioned by this repository.
+- [Deploy to netcup with your own domain (German)](docs/deployment-netcup.md) – VPS setup, GitHub Actions, private account, library transfer, encrypted backups and recovery.
 - [Architecture and engineering decisions](docs/architecture.md)
 - [Security review and remaining commercial-launch work](docs/security-review.md)
 - [Automated testing, browser matrix, coverage and debugging](docs/testing.md)
@@ -67,7 +67,7 @@ npm run lint
 ```
 
 `npm test` uses isolated HTTP servers and mocked session persistence. It does not create accounts or delete data in the configured MongoDB database.
-`npm run test:integration` builds the application and starts its own local MongoDB test server. Alternatively, explicitly set `TEST_MONGODB_URI` for a disposable test instance. The regression tests create/remove their own random test database or temporary collection; they never use the application's normal ratings collection. The metadata server is stubbed locally, so integration tests need no real TMDB key.
+`npm run test:integration` builds the application and starts its own local MongoDB test server. Alternatively, explicitly set `TEST_MONGODB_URI` for a disposable MongoDB replica set supporting transactions. The regression tests create/remove their own random test database or temporary collection; they never use the application's normal ratings collection. The metadata server is stubbed locally, so integration tests need no real TMDB key.
 `npm run test:all` runs the complete quality pipeline. Playwright starts a separately built local application, disposable MongoDB and deterministic metadata fixtures; no real API keys or Atlas access are needed. It tests Chromium, Firefox, WebKit and two mobile profiles, with axe accessibility scans, targeted screenshot comparisons and API contract/failure checks. Vitest covers critical React components, auth transitions and search hooks with per-file coverage gates. See [the testing guide](docs/testing.md) for the exact coverage scope and remaining limits.
 GitHub Actions runs API-type freshness, zero-warning lint, typecheck, production build, backend coverage including real MongoDB regression flows, component coverage, the browser matrix and a high-severity dependency audit. Reports and failure traces are retained for seven days. This workflow contains no application credentials.
 The older root-level `test-*.mjs` scripts are manual probes, some of which create real database records. They are deliberately not part of the automated test command; use a disposable database for them.
@@ -106,13 +106,13 @@ Use concrete types or validate `unknown` at boundaries. GraphQL resolvers use ge
 2. Set `NODE_ENV=production`, exact HTTPS `APP_ORIGINS`, `MONGODB_URI`, `REDIS_URL` and `TMDB_API_KEY`. Configure `HOST` for your hosting environment. MongoDB and Redis must use private/authenticated connections in production.
 3. Build with `npm run build`. Run `npm run db:indexes` once during deployment before starting traffic. This command creates declared indexes and migrates the obsolete title-only rating uniqueness constraint to the season-aware constraint. It verifies the replacement before removing only the obsolete rating index; it never calls `syncIndexes` or deletes records. Review any duplicate-index error rather than deleting existing data.
 4. Start the compiled API with `npm start`. For a single-origin deployment, set `SERVE_WEB=true`: Express serves `dist/`, including direct SPA links, static asset caching and the application CSP. Alternatively use a separate frontend host/CDN and proxy `/api` and `/graphql` to the API; that host must apply appropriate security headers too.
-5. Configure `TRUST_PROXY` only for the actual hosting topology. The Render template explicitly trusts one reverse-proxy hop. Do not copy that setting to an environment with a directly reachable backend or alternate-length proxy paths.
+5. Configure `TRUST_PROXY` only for the actual hosting topology. The netcup template trusts one reverse-proxy hop from Caddy. Do not copy that setting to an environment with a directly reachable backend or alternate-length proxy paths.
 6. Use `/health` for liveness and `/ready` for MongoDB/Redis readiness. Configure alerts, request logs without credentials, backups and tested restores.
 
 Redis stores shared rate limits across API instances. Development uses a local in-memory rate-limit store when Redis is absent; production requires Redis and does not fail open on store errors.
 Metadata and similar-user caches are bounded per process; they are not a distributed response cache.
 
-`render.yaml` is the portfolio template: Free web + Free Key Value, private demo database, demo enabled, public registration disabled and startup index preparation enabled. On Render, `APP_ORIGINS` can use the platform-provided `RENDER_EXTERNAL_URL`; other hosts need explicit origins. Production demo access remains opt-in outside this template. See [the deployment guide](docs/deployment-free.md) before granting hosting access or entering secrets.
+[The netcup deployment](docs/deployment-netcup.md) serves the SPA and API from one HTTPS origin. It enables the isolated demo, disables public signup and prepares indexes at startup. Personal accounts can download a JSON archive in `/library`. Deployment requires explicit activation in GitHub and a configured server. The older `render.yaml` is independent of this setup.
 
 The session migration creates a `sessions` collection with unique token hashes and a TTL index. Existing watchlists, ratings, episode progress and roles are preserved. Previous JWT cookies no longer authenticate; users sign in again. A valid session is revoked on logout, and privileges are read from the database rather than cookie claims.
 
